@@ -1,0 +1,60 @@
+# Pipeline de Integración Continua exclusivo para el Frontend Móvil (apps/mobile)
+name: Mobile Frontend CI
+
+on:
+  pull_request:
+    branches:
+      - qa
+      - main
+    # Filtro 1: Solo se activa si cambian archivos de código en apps/mobile (ignora .md y backend)
+    paths:
+      - 'apps/mobile/**'
+      - '!apps/mobile/**/*.md'
+      - '.github/workflows/ci-mobile.yml'
+  push:
+    branches:
+      - qa
+      - main
+    paths:
+      - 'apps/mobile/**'
+      - '!apps/mobile/**/*.md'
+
+jobs:
+  validate-mobile:
+    name: Typecheck y Pruebas Selectivas (Node 22 LTS)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar código con historial Git para detectar cambios
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configurar Node.js 22 LTS con caché de dependencias
+        if: hashFiles('apps/mobile/package-lock.json') != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: 'apps/mobile/package-lock.json'
+
+      - name: Instalar dependencias exactas (npm ci)
+        if: hashFiles('apps/mobile/package-lock.json') != ''
+        working-directory: apps/mobile
+        run: npm ci
+
+      - name: Verificar compilación TypeScript y contratos DOC-09
+        if: hashFiles('apps/mobile/package.json') != ''
+        working-directory: apps/mobile
+        run: npm run typecheck
+
+      # Filtro 2: Ejecuta únicamente las pruebas conectadas a los archivos modificados respecto a la rama destino
+      - name: Ejecutar pruebas unitarias solo en archivos modificados (PR)
+        if: github.event_name == 'pull_request' && hashFiles('apps/mobile/jest.config.js', 'apps/mobile/jest.config.cjs', 'apps/mobile/jest.config.ts') != ''
+        working-directory: apps/mobile
+        run: npx jest --changedSince=origin/${{ github.base_ref }} --passWithNoTests
+
+      - name: Ejecutar pruebas unitarias solo en archivos modificados (Push)
+        if: github.event_name == 'push' && hashFiles('apps/mobile/jest.config.js', 'apps/mobile/jest.config.cjs', 'apps/mobile/jest.config.ts') != ''
+        working-directory: apps/mobile
+        run: npx jest --changedSince=HEAD~1 --passWithNoTests
