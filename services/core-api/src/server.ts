@@ -1,13 +1,46 @@
+import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { promisify } from 'node:util';
+import type { Router } from 'express';
+import type { Pool } from 'pg';
+import { createApiRouter } from './apiRouter';
 import { createApp } from './app';
+import { LoginUseCase } from './modules/identity-profile/application/LoginUseCase';
+import { RegisterPatientUseCase } from './modules/identity-profile/application/RegisterPatientUseCase';
+import { createAuthRouter } from './modules/identity-profile/infrastructure/authRouter';
+import { PostgresPatientRepository } from './modules/identity-profile/infrastructure/PostgresPatientRepository';
+import { ScryptPasswordHasher } from './modules/identity-profile/infrastructure/ScryptPasswordHasher';
+import { JwtService } from './shared/auth/JwtService';
+import { createRequireAuth } from './shared/auth/requireAuth';
 import { closeRedis, connectRedis, createRedisClient, pingRedis } from './shared/cache/redisClient';
-import { ConfigError, loadConfig } from './shared/config/env';
+import { ConfigError, loadConfig, type AppConfig } from './shared/config/env';
 import { createPool, pingPostgres } from './shared/database/pool';
 import { describeError } from './shared/errors/describeError';
 import { createShutdown } from './shared/lifecycle/shutdown';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
+
+// Conecta los módulos con sus adaptadores reales
+function buildApiRouter(config: AppConfig, pool: Pool): Router {
+  const tokens = new JwtService(config.jwt);
+  const identity = {
+    patients: new PostgresPatientRepository(pool),
+    passwordHasher: new ScryptPasswordHasher(),
+    tokenIssuer: tokens,
+  };
+  return createApiRouter({
+    authRouter: createAuthRouter({
+      registerPatient: new RegisterPatientUseCase({
+        ...identity,
+        now: () => new Date(),
+        generateId: randomUUID,
+      }),
+      login: new LoginUseCase(identity),
+    }),
+    requireAuth: createRequireAuth(tokens),
+    protectedRouters: {},
+  });
+}
 
 function start(): void {
   const config = loadConfig();
@@ -18,6 +51,7 @@ function start(): void {
   const app = createApp({
     rateLimit: config.rateLimit,
     healthChecks: { postgres: () => pingPostgres(pool), redis: () => pingRedis(redis) },
+    apiRouter: buildApiRouter(config, pool),
   });
   const server = createServer(app);
 
