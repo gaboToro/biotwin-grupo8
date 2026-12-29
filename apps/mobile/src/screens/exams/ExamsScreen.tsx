@@ -1,37 +1,135 @@
-import React from 'react';
-import { CompositeScreenProps } from '@react-navigation/native';
+import React, { useCallback, useState } from 'react';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { CompositeScreenProps, useFocusEffect } from '@react-navigation/native';
 import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { AppText, Button, ExamFileRow, MainTemplate } from '../../components';
+import { AppText, Button, ExamFileRow, MainTemplate, Pill } from '../../components';
 import { MainTabParamList, RootStackParamList } from '../../navigation/types';
+import { examsService } from '../../services';
+import { colors, radii, spacing } from '../../theme';
+import { ExamListItem } from '../../types';
+import { formatSpanishDate } from '../../utils/formatters';
 
 type Props = CompositeScreenProps<
   BottomTabScreenProps<MainTabParamList, 'Examenes'>,
   NativeStackScreenProps<RootStackParamList>
 >;
 
-// Pantalla base 04 · Exámenes (subida Foto/PDF y detalle en MOB-05)
+// Pantalla 04A · Lista de exámenes subidos con fecha de subida (cumple checklist del equipo)
 export function ExamsScreen({ navigation }: Props) {
+  const [exams, setExams] = useState<ExamListItem[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      setLoading(true);
+      examsService
+        .listExams()
+        .then((items) => {
+          if (active) setExams(items);
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+      return () => {
+        active = false;
+      };
+    }, [])
+  );
+
   return (
     <MainTemplate
       title="Exámenes"
-      subtitle="Tus documentos médicos"
+      subtitle="Tus documentos médicos y fechas de subida"
       onProfilePress={() => navigation.navigate('Profile')}
     >
       <Button
-        label="Subir examen (Foto o PDF)"
+        label="Subir nuevo examen (Foto o PDF)"
         icon="cloud-upload-outline"
         onPress={() => navigation.navigate('UploadExam')}
       />
-      <AppText variant="caption" tone="muted">
-        Toca un examen para ver sus valores (MOB-05).
-      </AppText>
-      <ExamFileRow
-        fileName="Laboratorio_Sangre_14nov.pdf"
-        fileType="PDF"
-        meta="14 nov 2026"
-        onPress={() => navigation.navigate('ExamDetail', { examId: 'exam-2026-11-14' })}
-      />
+
+      <View style={styles.sectionHeader}>
+        <AppText variant="h3">Historial subido</AppText>
+        <Pill label={`${exams.length} archivo${exams.length === 1 ? '' : 's'}`} />
+      </View>
+
+      {loading ? (
+        <View style={styles.center}>
+          <ActivityIndicator color={colors.brand.primary} />
+        </View>
+      ) : exams.length === 0 ? (
+        <View style={styles.emptyCard}>
+          <AppText variant="bodySemiBold">Aún no has subido exámenes</AppText>
+          <AppText variant="caption" tone="muted" style={styles.emptySub}>
+            Sube una foto o PDF para consultar tus resultados aquí.
+          </AppText>
+        </View>
+      ) : (
+        <View style={styles.listCard}>
+          {exams.map((exam, index) => {
+            const alertLabel =
+              exam.outOfTargetCount > 0
+                ? `${exam.outOfTargetCount} fuera de meta`
+                : 'Todo en meta';
+            return (
+              <React.Fragment key={exam.id}>
+                <ExamFileRow
+                  fileName={exam.fileName}
+                  fileType={exam.fileType}
+                  meta={`Subido el ${formatSpanishDate(exam.uploadedAt)} · ${alertLabel}`}
+                  onPress={() => navigation.navigate('ExamDetail', { examId: exam.id })}
+                />
+                {index < exams.length - 1 ? (
+                  <View style={styles.dividerWrap}>
+                    <View style={styles.divider} />
+                  </View>
+                ) : null}
+              </React.Fragment>
+            );
+          })}
+        </View>
+      )}
     </MainTemplate>
   );
 }
+
+const styles = StyleSheet.create({
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: spacing.xs,
+  },
+  center: {
+    paddingVertical: spacing.xxl,
+    alignItems: 'center',
+  },
+  emptyCard: {
+    backgroundColor: colors.surface.subtle,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    borderRadius: radii.card,
+    padding: spacing.xl,
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  emptySub: {
+    textAlign: 'center',
+  },
+  listCard: {
+    backgroundColor: colors.surface.background,
+    borderWidth: 1,
+    borderColor: colors.border.control,
+    borderRadius: radii.card,
+    overflow: 'hidden',
+  },
+  dividerWrap: {
+    paddingHorizontal: spacing.lg,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: colors.border.light,
+  },
+});
