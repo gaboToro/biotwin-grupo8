@@ -1,5 +1,5 @@
 import type { Request, RequestHandler } from 'express';
-import { AppError } from '../errors/AppError';
+import { UnauthenticatedError } from '../errors/UnauthenticatedError';
 
 declare global {
   // Forma prevista por Express para ampliar Request
@@ -23,12 +23,7 @@ export function createRequireAuth(tokens: TokenVerifier): RequestHandler {
       }
       req.userId = tokens.verify(token);
     } catch (cause) {
-      throw new AppError(
-        'UNAUTHORIZED',
-        'UNAUTHENTICATED',
-        'Tu sesión no es válida o ha expirado. Inicia sesión de nuevo.',
-        { cause }
-      );
+      throw new UnauthenticatedError({ cause });
     }
     next();
   };
