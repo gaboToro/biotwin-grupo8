@@ -210,6 +210,17 @@ export const examsService = {
     }
     return requestJson<ExamDetail>(`/exams/${encodeURIComponent(id)}`);
   },
+
+  async deleteExam(id: string): Promise<{ deleted: boolean }> {
+    if (API_CONFIG.useMocks) {
+      await waitMock();
+      mockState.exams = mockState.exams.filter((e) => e.id !== id);
+      return { deleted: true };
+    }
+    return requestJson<{ deleted: boolean }>(`/exams/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
 };
 
 export const twinService = {

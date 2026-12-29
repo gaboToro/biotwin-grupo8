@@ -2,20 +2,31 @@ import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { colors, radii, spacing } from '../../theme';
 import { ExamFileType } from '../../types';
-import { AppText, Icon } from '../atoms';
+import { AppText, Icon, IconName } from '../atoms';
 
 interface ExamFileRowProps {
   fileName: string;
   fileType: ExamFileType;
   meta?: string; // Tamaño o fecha de subida
-  onRemove?: () => void; // Si existe, muestra el botón de cerrar
+  onRemove?: () => void; // Si existe, muestra el botón para quitar o eliminar
+  removeIcon?: IconName; // Por defecto "close" (bandeja de carga) o "trash-outline" (historial)
   onPress?: () => void; // Si existe, la fila es tocable (abrir examen)
 }
 
-// Molécula fila de archivo: tipo (PDF/JPG/PNG), nombre y acción opcional
-export function ExamFileRow({ fileName, fileType, meta, onRemove, onPress }: ExamFileRowProps) {
+// Molécula fila de archivo: tipo (PDF/JPG/PNG), nombre y acciones opcionales
+export function ExamFileRow({
+  fileName,
+  fileType,
+  meta,
+  onRemove,
+  removeIcon = 'close',
+  onPress,
+}: ExamFileRowProps) {
   const isPdf = fileType === 'PDF';
-  const tag = isPdf ? colors.status.high : { text: colors.brand.primary, bg: colors.brand.primarySoft };
+  const tag = isPdf
+    ? colors.status.high
+    : { text: colors.brand.primary, bg: colors.brand.primarySoft };
+  const isTrash = removeIcon === 'trash-outline';
 
   return (
     <Pressable
@@ -40,10 +51,23 @@ export function ExamFileRow({ fileName, fileType, meta, onRemove, onPress }: Exa
         ) : null}
       </View>
       {onRemove ? (
-        <Pressable accessibilityRole="button" accessibilityLabel="Quitar archivo" hitSlop={10} onPress={onRemove}>
-          <Icon name="close" size={20} color={colors.text.placeholder} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={isTrash ? 'Eliminar examen' : 'Quitar archivo'}
+          hitSlop={10}
+          onPress={(e) => {
+            e.stopPropagation?.();
+            onRemove();
+          }}
+        >
+          <Icon
+            name={removeIcon}
+            size={20}
+            color={isTrash ? colors.status.high.text : colors.text.placeholder}
+          />
         </Pressable>
-      ) : onPress ? (
+      ) : null}
+      {onPress ? (
         <Icon name="chevron-forward" size={20} color={colors.text.placeholder} />
       ) : null}
     </Pressable>
