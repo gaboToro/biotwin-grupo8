@@ -1,14 +1,15 @@
 import { DatabaseError, type Pool } from 'pg';
 import { ConsentRecord } from '../domain/ConsentRecord';
 import { Email } from '../domain/Email';
-import { AccountAlreadyExistsError } from '../domain/errors';
+import { AccountAlreadyExistsError, EmailNotAvailableError } from '../domain/errors';
 import { FullName } from '../domain/FullName';
 import type { IPatientRepository } from '../domain/IPatientRepository';
 import { NationalId } from '../domain/NationalId';
 import { PatientAccount, type PlanTier } from '../domain/PatientAccount';
 
 const UNIQUE_VIOLATION = '23505';
-const IDENTITY_CONSTRAINTS = ['patients_email_key', 'patients_national_id_key'];
+const EMAIL_CONSTRAINT = 'patients_email_key';
+const NATIONAL_ID_CONSTRAINT = 'patients_national_id_key';
 
 interface PatientRow {
   id: string;
@@ -59,11 +60,44 @@ export class PostgresPatientRepository implements IPatientRepository {
       await client.query('ROLLBACK').catch((rollbackError: Error) => {
         connectionError = rollbackError;
       });
-      throw isDuplicatedIdentity(error) ? new AccountAlreadyExistsError({ cause: error }) : error;
+      throw violatesUnique(error, EMAIL_CONSTRAINT, NATIONAL_ID_CONSTRAINT)
+        ? new AccountAlreadyExistsError({ cause: error })
+        : error;
     } finally {
       // Si falló el ROLLBACK, la conexión se descarta en lugar de volver al pool
       client.release(connectionError);
     }
+  }
+
+  // Escribir solo las columnas modificadas evita que dos ediciones simultáneas se pisen.
+  // plan_tier no se incluye: lo gestiona la suscripción
+  async update(original: PatientAccount, updated: PatientAccount): Promise<boolean> {
+    const changes = [
+      { column: 'full_name', from: original.fullName.value, to: updated.fullName.value },
+      { column: 'email', from: original.email.value, to: updated.email.value },
+      { column: 'password_hash', from: original.passwordHash, to: updated.passwordHash },
+    ].filter(({ from, to }) => from !== to);
+    if (changes.length === 0) {
+      return true;
+    }
+
+    // Los nombres de columna son constantes; los valores siempre van como parámetros
+    const assignments = changes.map(({ column }, index) => `${column} = $${index + 2}`).join(', ');
+    try {
+      const { rowCount } = await this.pool.query(
+        `UPDATE patients SET ${assignments} WHERE id = $1`,
+        [original.id, ...changes.map(({ to }) => to)]
+      );
+      return rowCount === 1;
+    } catch (error) {
+      throw violatesUnique(error, EMAIL_CONSTRAINT)
+        ? new EmailNotAvailableError({ cause: error })
+        : error;
+    }
+  }
+
+  findById(id: string): Promise<PatientAccount | undefined> {
+    return this.findOne(`${SELECT_PATIENT} WHERE p.id = $1 ${LATEST_CONSENT}`, id);
   }
 
   findByEmail(email: Email): Promise<PatientAccount | undefined> {
@@ -83,11 +117,11 @@ export class PostgresPatientRepository implements IPatientRepository {
   }
 }
 
-function isDuplicatedIdentity(error: unknown): boolean {
+function violatesUnique(error: unknown, ...constraints: string[]): boolean {
   return (
     error instanceof DatabaseError &&
     error.code === UNIQUE_VIOLATION &&
-    IDENTITY_CONSTRAINTS.includes(error.constraint ?? '')
+    constraints.includes(error.constraint ?? '')
   );
 }
 
