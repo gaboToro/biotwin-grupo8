@@ -4,3 +4,4 @@ export * from './StatusCard';
 export * from './ExamFileRow';
 export * from './ScreenHeader';
 export * from './BiomarkerScaleRow';
+export * from './WeekDaysRow';
