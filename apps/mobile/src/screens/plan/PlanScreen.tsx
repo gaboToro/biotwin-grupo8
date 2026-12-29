@@ -1,29 +1,388 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { CompositeScreenProps } from '@react-navigation/native';
 import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { AppText, Button, MainTemplate, StatusCard } from '../../components';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
+import {
+  AppText,
+  BrandLogo,
+  Button,
+  Icon,
+  Pill,
+  ScreenHeader,
+  WeekDaysRow,
+} from '../../components';
+import { usePedometer } from '../../hooks';
 import { MainTabParamList, RootStackParamList } from '../../navigation/types';
+import { activityService } from '../../services';
+import { colors, radii, sizes, spacing } from '../../theme';
+import { PlanActivityResponse } from '../../types';
+import { computeStepProgress, formatSteps } from '../../utils/stepProgress';
 
 type Props = CompositeScreenProps<
   BottomTabScreenProps<MainTabParamList, 'Plan'>,
   NativeStackScreenProps<RootStackParamList>
 >;
 
-// Pantalla base 05 · Plan y actividad física (podómetro y recompensas en MOB-07)
+// Imágenes reales de premios exportadas desde Figma V7 (05 · Plan)
+const rewardShoes = require('../../assets/reward-shoes.png');
+const rewardBottle = require('../../assets/reward-bottle.png');
+const rewardBp = require('../../assets/reward-bp.png');
+
+const REWARD_IMAGES: Record<string, number> = {
+  'rew-andar-10': rewardShoes,
+  'rew-gota-50': rewardBottle,
+  'rew-farmacia-bp': rewardBp,
+};
+
+// Pantalla 05 · Plan semanal con podómetro real y premios bloqueados (Figma V7 234:876)
 export function PlanScreen({ navigation }: Props) {
+  const { isAvailable, liveStepsAdded } = usePedometer();
+  const [plan, setPlan] = useState<PlanActivityResponse | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    activityService
+      .syncSteps({ date: '2026-11-14', steps: 7420, sleepHours: null })
+      .then((data) => {
+        if (active) setPlan(data);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const currentSteps = (plan?.todaySteps ?? 7420) + liveStepsAdded;
+  const progress = computeStepProgress(currentSteps, plan?.dailyGoal ?? 8000);
+
   return (
-    <MainTemplate
-      title="Plan"
-      subtitle="Meta diaria de actividad física"
-      onProfilePress={() => navigation.navigate('Profile')}
-    >
-      <StatusCard title="Pasos de hoy" value="7,420 / 8,000" hint="Te faltan 580 pasos" status="ATTENTION" />
-      <AppText variant="body" tone="secondary">
-        En MOB-07 se conectará el sensor de pasos y la lista de beneficios bloqueados.
-      </AppText>
-      <Button label="Ver meta cumplida (07)" variant="secondary" onPress={() => navigation.navigate('GoalReached')} />
-      <Button label="Conocer BioTwin Plus (08)" onPress={() => navigation.navigate('Plus')} />
-    </MainTemplate>
+    <SafeAreaView style={styles.root} edges={['top']}>
+      <StatusBar style="dark" />
+
+      {/* Cabecera estándar de pestaña principal: Logo BioTwin + título + Perfil */}
+      <View style={styles.brandBar}>
+        <BrandLogo />
+      </View>
+      <View style={styles.headerWrap}>
+        <ScreenHeader
+          title="Tu plan"
+          onProfilePress={() => navigation.navigate('Profile')}
+        />
+      </View>
+
+      {!plan ? (
+        <View style={styles.loader}>
+          <ActivityIndicator size="large" color={colors.brand.primary} />
+        </View>
+      ) : (
+        <ScrollView contentContainerStyle={styles.scrollContent}>
+          {/* Tarjeta destacada BioTwin Plus */}
+          <View style={styles.topPadding}>
+            <View style={styles.plusCard}>
+              <View style={styles.plusTopRow}>
+                <View style={styles.plusCopy}>
+                  <AppText variant="captionSemiBold" style={{ color: colors.brand.pillBg }}>
+                    BioTwin Plus
+                  </AppText>
+                  <AppText variant="h1" tone="inverse">
+                    2 premios cada semana
+                  </AppText>
+                  <AppText variant="caption" style={{ color: colors.brand.pillBg }}>
+                    En lugar de uno
+                  </AppText>
+                </View>
+
+                <View style={styles.thumbsCluster}>
+                  <Image source={rewardBottle} style={styles.thumbBack} resizeMode="cover" />
+                  <Image source={rewardShoes} style={styles.thumbFront} resizeMode="cover" />
+                </View>
+              </View>
+
+              <View style={styles.plusBottomRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  style={({ pressed }) => [styles.plusBtn, pressed && styles.pressed]}
+                  onPress={() => navigation.navigate('Plus')}
+                >
+                  <AppText variant="label" style={{ color: colors.brand.primary }}>
+                    Quiero 2 premios
+                  </AppText>
+                </Pressable>
+                <AppText variant="bodySemiBold" tone="inverse">
+                  $2.99 al mes
+                </AppText>
+              </View>
+            </View>
+
+            {/* Progreso diario de pasos */}
+            <View style={styles.stepsBlock}>
+              <View style={styles.metricRow}>
+                <AppText variant="heroMetric">
+                  {progress.reached ? formatSteps(currentSteps) : formatSteps(progress.remaining)}
+                </AppText>
+                <AppText variant="bodySemiBold" style={styles.metricLabel}>
+                  {progress.reached ? 'pasos hoy · ¡meta!' : 'pasos para tu meta de hoy'}
+                </AppText>
+              </View>
+
+              <AppText variant="caption" tone="secondary">
+                {progress.reached
+                  ? 'Completaste tu objetivo diario de movimiento.'
+                  : `Son unos ${progress.estimatedMinutesLeft} minutos caminando.`}
+                {isAvailable ? ' · Sensor activo' : ''}
+              </AppText>
+
+              {/* Regla visual de pasos */}
+              <View style={styles.rulerWrap}>
+                <View style={styles.track}>
+                  <View style={[styles.fillBar, { width: `${progress.progressPct}%` }]} />
+                  <View style={[styles.needle, { left: `${progress.progressPct}%` }]} />
+                </View>
+                <View style={styles.rulerLabels}>
+                  <AppText variant="micro" tone="muted">
+                    0
+                  </AppText>
+                  <AppText variant="micro" tone="muted">
+                    {`Meta ${formatSteps(plan.dailyGoal)}`}
+                  </AppText>
+                </View>
+              </View>
+
+              <WeekDaysRow days={plan.weekDays} />
+            </View>
+          </View>
+
+          {/* Banda inferior: premios bloqueados con espacio limpio sobre el menú */}
+          <View style={styles.rewardsBand}>
+            <View style={styles.rewardsHeader}>
+              <AppText variant="h3">Premios por desbloquear</AppText>
+              <Pill label={`${plan.completedDaysThisWeek} de ${plan.requiredDaysForReward} días`} />
+            </View>
+
+            <AppText variant="caption" tone="secondary">
+              Cumple un día más y elige uno.
+            </AppText>
+
+            <View style={styles.rewardsList}>
+              {plan.rewards.map((reward) => (
+                <View key={reward.id} style={styles.rewardRow}>
+                  <View style={styles.rewardThumbWrap}>
+                    <Image
+                      source={REWARD_IMAGES[reward.id] ?? rewardShoes}
+                      style={styles.rewardThumb}
+                      resizeMode="cover"
+                    />
+                    {reward.locked ? (
+                      <View style={styles.lockBadge}>
+                        <Icon name="lock-closed" size={12} color={colors.text.inverse} />
+                      </View>
+                    ) : null}
+                  </View>
+
+                  <View style={styles.rewardInfo}>
+                    <AppText variant="bodySemiBold">{reward.title}</AppText>
+                    <AppText variant="caption" tone="muted">
+                      {reward.sponsor}
+                    </AppText>
+                  </View>
+                </View>
+              ))}
+            </View>
+
+            <Button
+              label="Ver vista de meta cumplida (07)"
+              variant="secondary"
+              style={styles.demoBtn}
+              onPress={() => navigation.navigate('GoalReached')}
+            />
+          </View>
+        </ScrollView>
+      )}
+    </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.surface.background },
+  brandBar: {
+    paddingHorizontal: spacing.screenHorizontal,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.xs,
+  },
+  headerWrap: {
+    paddingHorizontal: spacing.screenHorizontal,
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.sm,
+  },
+  loader: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  scrollContent: { flexGrow: 1, gap: spacing.lg },
+  topPadding: {
+    paddingHorizontal: spacing.screenHorizontal,
+    gap: spacing.xl,
+  },
+  plusCard: {
+    backgroundColor: colors.brand.primary,
+    borderRadius: radii.card,
+    padding: spacing.lg,
+    gap: spacing.lg,
+  },
+  plusTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  plusCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  thumbsCluster: {
+    width: 112,
+    height: 82,
+    position: 'relative',
+  },
+  thumbBack: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    width: 66,
+    height: 66,
+    borderRadius: radii.card,
+    borderWidth: 2,
+    borderColor: colors.surface.background,
+    transform: [{ rotate: '8deg' }],
+  },
+  thumbFront: {
+    position: 'absolute',
+    left: 0,
+    bottom: 0,
+    width: 68,
+    height: 68,
+    borderRadius: radii.card,
+    borderWidth: 2,
+    borderColor: colors.surface.background,
+    transform: [{ rotate: '-6deg' }],
+  },
+  plusBottomRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  plusBtn: {
+    height: 44,
+    paddingHorizontal: spacing.lg,
+    backgroundColor: colors.surface.background,
+    borderRadius: radii.control,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pressed: { opacity: 0.85 },
+  stepsBlock: {
+    gap: spacing.sm,
+  },
+  metricRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  metricLabel: {
+    paddingBottom: 6,
+    flex: 1,
+  },
+  rulerWrap: {
+    gap: 6,
+    paddingVertical: spacing.xs,
+  },
+  track: {
+    height: 4,
+    backgroundColor: colors.border.default,
+    borderRadius: 2,
+    position: 'relative',
+    justifyContent: 'center',
+  },
+  fillBar: {
+    position: 'absolute',
+    left: 0,
+    height: 4,
+    backgroundColor: colors.brand.primary,
+    borderRadius: 2,
+  },
+  needle: {
+    position: 'absolute',
+    width: 3,
+    height: 16,
+    borderRadius: 1.5,
+    backgroundColor: colors.text.primary,
+    marginLeft: -1.5,
+    top: -6,
+  },
+  rulerLabels: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  rewardsBand: {
+    backgroundColor: colors.surface.subtle,
+    paddingHorizontal: spacing.screenHorizontal,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.xxl,
+    gap: spacing.md,
+  },
+  rewardsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  rewardsList: {
+    gap: spacing.md,
+    paddingVertical: spacing.xs,
+  },
+  rewardRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  rewardThumbWrap: {
+    width: 52,
+    height: 52,
+    position: 'relative',
+  },
+  rewardThumb: {
+    width: 48,
+    height: 48,
+    borderRadius: radii.control,
+    backgroundColor: colors.surface.background,
+  },
+  lockBadge: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: colors.text.primary,
+    borderWidth: 2,
+    borderColor: colors.surface.subtle,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rewardInfo: {
+    flex: 1,
+    gap: 2,
+  },
+  demoBtn: {
+    marginTop: spacing.xs,
+    minHeight: sizes.compactButtonHeight,
+  },
+});
