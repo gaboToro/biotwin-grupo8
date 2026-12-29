@@ -47,4 +47,16 @@ export class PatientAccount {
   static restore(data: PatientAccountData): PatientAccount {
     return new PatientAccount(data);
   }
+
+  changeFullName(fullName: FullName): PatientAccount {
+    return new PatientAccount({ ...this, fullName });
+  }
+
+  changeEmail(email: Email): PatientAccount {
+    return new PatientAccount({ ...this, email });
+  }
+
+  changePasswordHash(passwordHash: string): PatientAccount {
+    return new PatientAccount({ ...this, passwordHash });
+  }
 }

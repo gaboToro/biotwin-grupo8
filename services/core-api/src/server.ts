@@ -5,10 +5,14 @@ import type { Router } from 'express';
 import type { Pool } from 'pg';
 import { createApiRouter } from './apiRouter';
 import { createApp } from './app';
+import { GetProfileUseCase } from './modules/identity-profile/application/GetProfileUseCase';
 import { LoginUseCase } from './modules/identity-profile/application/LoginUseCase';
 import { RegisterPatientUseCase } from './modules/identity-profile/application/RegisterPatientUseCase';
+import { UpdateProfileUseCase } from './modules/identity-profile/application/UpdateProfileUseCase';
 import { createAuthRouter } from './modules/identity-profile/infrastructure/authRouter';
+import { PostgresBodyMetricsRepository } from './modules/identity-profile/infrastructure/PostgresBodyMetricsRepository';
 import { PostgresPatientRepository } from './modules/identity-profile/infrastructure/PostgresPatientRepository';
+import { createProfileRouter } from './modules/identity-profile/infrastructure/profileRouter';
 import { ScryptPasswordHasher } from './modules/identity-profile/infrastructure/ScryptPasswordHasher';
 import { JwtService } from './shared/auth/JwtService';
 import { createRequireAuth } from './shared/auth/requireAuth';
@@ -25,6 +29,7 @@ function buildApiRouter(config: AppConfig, pool: Pool): Router {
   const tokens = new JwtService(config.jwt);
   const identity = {
     patients: new PostgresPatientRepository(pool),
+    bodyMetrics: new PostgresBodyMetricsRepository(pool),
     passwordHasher: new ScryptPasswordHasher(),
     tokenIssuer: tokens,
   };
@@ -38,7 +43,12 @@ function buildApiRouter(config: AppConfig, pool: Pool): Router {
       login: new LoginUseCase(identity),
     }),
     requireAuth: createRequireAuth(tokens),
-    protectedRouters: {},
+    protectedRouters: {
+      '/profile': createProfileRouter({
+        getProfile: new GetProfileUseCase(identity),
+        updateProfile: new UpdateProfileUseCase(identity),
+      }),
+    },
   });
 }
 
