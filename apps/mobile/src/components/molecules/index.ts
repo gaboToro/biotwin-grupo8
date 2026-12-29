@@ -3,3 +3,4 @@ export * from './TextField';
 export * from './StatusCard';
 export * from './ExamFileRow';
 export * from './ScreenHeader';
+export * from './BiomarkerScaleRow';
