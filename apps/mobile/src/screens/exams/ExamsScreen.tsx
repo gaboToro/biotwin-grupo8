@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, StyleSheet, View } from 'react-native';
 import { CompositeScreenProps, useFocusEffect } from '@react-navigation/native';
 import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -15,7 +15,7 @@ type Props = CompositeScreenProps<
   NativeStackScreenProps<RootStackParamList>
 >;
 
-// Pantalla 04A · Lista de exámenes subidos con fecha de subida (cumple checklist del equipo)
+// Pantalla 04A · Lista de exámenes subidos con fecha de subida y opción de eliminar
 export function ExamsScreen({ navigation }: Props) {
   const [exams, setExams] = useState<ExamListItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -37,6 +37,31 @@ export function ExamsScreen({ navigation }: Props) {
       };
     }, [])
   );
+
+  const handleConfirmDelete = (exam: ExamListItem) => {
+    Alert.alert(
+      'Eliminar examen',
+      `¿Seguro que deseas eliminar "${exam.fileName}"? Esta acción no se puede deshacer.`,
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Eliminar',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await examsService.deleteExam(exam.id);
+              setExams((prev) => prev.filter((item) => item.id !== exam.id));
+            } catch (err) {
+              Alert.alert(
+                'No pudimos eliminar el examen',
+                err instanceof Error ? err.message : 'Intenta nuevamente.'
+              );
+            }
+          },
+        },
+      ]
+    );
+  };
 
   return (
     <MainTemplate
@@ -79,6 +104,8 @@ export function ExamsScreen({ navigation }: Props) {
                   fileName={exam.fileName}
                   fileType={exam.fileType}
                   meta={`Subido el ${formatSpanishDate(exam.uploadedAt)} · ${alertLabel}`}
+                  removeIcon="trash-outline"
+                  onRemove={() => handleConfirmDelete(exam)}
                   onPress={() => navigation.navigate('ExamDetail', { examId: exam.id })}
                 />
                 {index < exams.length - 1 ? (

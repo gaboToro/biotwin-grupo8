@@ -28,6 +28,14 @@ describe('examsService.uploadExam (ADR-08)', () => {
     const list = await examsService.listExams();
     expect(list[0].fileName).toBe('exam.pdf');
   });
+
+  it('elimina un examen existente del historial', async () => {
+    const created = await examsService.uploadExam({ ...baseAsset, name: 'borrar.pdf' });
+    const result = await examsService.deleteExam(created.id);
+    expect(result.deleted).toBe(true);
+    const list = await examsService.listExams();
+    expect(list.some((e) => e.id === created.id)).toBe(false);
+  });
 });
 
 describe('authService.register', () => {
