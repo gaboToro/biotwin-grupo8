@@ -46,7 +46,7 @@ const REWARD_IMAGES: Record<string, number> = {
 
 // Pantalla 05 · Plan semanal con podómetro real y premios bloqueados (Figma V7 234:876)
 export function PlanScreen({ navigation }: Props) {
-  const { isAvailable, liveStepsAdded } = usePedometer();
+  const { status: sensorStatus, liveStepsAdded, requestPermission } = usePedometer();
   const [plan, setPlan] = useState<PlanActivityResponse | null>(null);
 
   useEffect(() => {
@@ -138,8 +138,22 @@ export function PlanScreen({ navigation }: Props) {
                 {progress.reached
                   ? 'Completaste tu objetivo diario de movimiento.'
                   : `Son unos ${progress.estimatedMinutesLeft} minutos caminando.`}
-                {isAvailable ? ' · Sensor activo' : ''}
+                {sensorStatus === 'active'
+                  ? ' · Sensor activo'
+                  : sensorStatus === 'permission_denied'
+                    ? ' · Permiso de actividad desactivado'
+                    : sensorStatus === 'unavailable'
+                      ? ' · Sin sensor físico'
+                      : ''}
               </AppText>
+
+              {sensorStatus === 'permission_denied' ? (
+                <Pressable accessibilityRole="button" onPress={requestPermission}>
+                  <AppText variant="captionSemiBold" style={{ color: colors.brand.primary }}>
+                    Activar permiso de podómetro
+                  </AppText>
+                </Pressable>
+              ) : null}
 
               {/* Regla visual de pasos */}
               <View style={styles.rulerWrap}>
