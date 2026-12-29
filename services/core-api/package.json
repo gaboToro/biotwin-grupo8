@@ -1,0 +1,40 @@
+{
+  "name": "biotwin-core-api",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.0.0 <23.0.0"
+  },
+  "main": "dist/server.js",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit",
+    "test": "jest",
+    "migrate:up": "tsx src/shared/database/migrate.ts up",
+    "migrate:down": "tsx src/shared/database/migrate.ts down"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
+    "node-pg-migrate": "^9.0.1",
+    "pg": "^8.23.1",
+    "redis": "^6.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "@types/supertest": "^7.2.1",
+    "jest": "~30.5.2",
+    "supertest": "^7.3.2",
+    "ts-jest": "^29.4.16",
+    "tsx": "^4.23.16",
+    "typescript": "~6.0.3"
+  }
+}
