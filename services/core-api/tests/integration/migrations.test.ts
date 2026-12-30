@@ -23,7 +23,15 @@ describe('Migraciones', () => {
   it('se revierten por completo y se vuelven a aplicar', async () => {
     const applied = await appliedCount();
     const tables = await businessTables();
-    expect(tables).toEqual(expect.arrayContaining(['body_metrics', 'patient_consents', 'patients']));
+    expect(tables).toEqual(
+      expect.arrayContaining([
+        'biomarker_readings',
+        'body_metrics',
+        'medical_exams',
+        'patient_consents',
+        'patients',
+      ])
+    );
 
     for (let i = 0; i < applied; i += 1) migrate('down');
     expect(await businessTables()).toEqual([]);
