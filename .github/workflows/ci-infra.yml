@@ -1,0 +1,44 @@
+# Pipeline de Integración Continua exclusivo para Infraestructura como Código (Terraform)
+name: Infra Terraform CI
+
+on:
+  pull_request:
+    branches:
+      - qa
+      - main
+    paths:
+      - 'infra/terraform/**'
+      - '.github/workflows/ci-infra.yml'
+  push:
+    branches:
+      - qa
+      - main
+    paths:
+      - 'infra/terraform/**'
+      - '.github/workflows/ci-infra.yml'
+
+jobs:
+  validate-terraform:
+    name: Terraform Format y Validate (AzureRM 4.x)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Terraform 1.10
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.10.5'
+
+      - name: Verificar formato estándar (terraform fmt)
+        working-directory: infra/terraform
+        run: terraform fmt -check -diff -recursive
+
+      - name: Inicializar proveedores sin backend remoto
+        working-directory: infra/terraform
+        run: terraform init -backend=false -input=false
+
+      - name: Validar sintaxis y esquema AzureRM (terraform validate)
+        working-directory: infra/terraform
+        run: terraform validate
