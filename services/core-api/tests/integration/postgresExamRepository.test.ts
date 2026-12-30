@@ -1,11 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
-import { BiomarkerReading } from '../../src/modules/exams/domain/BiomarkerReading';
-import type { BiomarkerCode } from '../../src/modules/exams/domain/biomarkerDefinitions';
 import { MedicalExamDocument } from '../../src/modules/exams/domain/MedicalExamDocument';
 import { PostgresExamRepository } from '../../src/modules/exams/infrastructure/PostgresExamRepository';
 import { createPool } from '../../src/shared/database/pool';
-import { DOC_09_BIOMARKERS } from '../exams/fakes';
+import { buildReadings } from '../exams/fakes';
 import { getTestDatabaseUrl } from './testDatabase';
 
 describe('PostgresExamRepository', () => {
@@ -19,25 +17,32 @@ describe('PostgresExamRepository', () => {
   });
   beforeEach(async () => {
     await pool.query('TRUNCATE patients CASCADE');
-    patientId = randomUUID();
-    await pool.query(
-      `INSERT INTO patients (id, full_name, national_id, email, password_hash)
-       VALUES ($1, 'María Castro', '1724589103', 'maria@salud.ec', 'hash')`,
-      [patientId]
-    );
+    patientId = await addPatient('1724589103', 'maria@salud.ec');
   });
   afterAll(() => pool.end());
 
-  const buildExam = (owner = patientId) =>
+  async function addPatient(nationalId: string, email: string): Promise<string> {
+    const id = randomUUID();
+    await pool.query(
+      `INSERT INTO patients (id, full_name, national_id, email, password_hash)
+       VALUES ($1, 'María Castro', $2, $3, 'hash')`,
+      [id, nationalId, email]
+    );
+    return id;
+  }
+
+  const buildExam = (
+    owner = patientId,
+    overrides: Partial<Parameters<typeof MedicalExamDocument.create>[0]> = {}
+  ) =>
     MedicalExamDocument.create({
       id: randomUUID(),
       patientId: owner,
       fileName: 'Exámen_Ñandú.pdf',
       fileType: 'PDF',
       uploadedAt: new Date('2026-11-14T10:30:00.123Z'),
-      readings: DOC_09_BIOMARKERS.map(({ code, value, unit }) =>
-        BiomarkerReading.create({ code: code as BiomarkerCode, value, unit })
-      ),
+      readings: buildReadings(),
+      ...overrides,
     });
   const count = async (table: 'medical_exams' | 'biomarker_readings') =>
     (await pool.query(`SELECT 1 FROM ${table}`)).rowCount;
@@ -108,5 +113,92 @@ describe('PostgresExamRepository', () => {
         [exam.id]
       )
     ).rejects.toMatchObject({ code: '23514' });
+  });
+
+  it('reconstruye el examen completo, con decimales y presión', async () => {
+    const readings = buildReadings([
+      { code: 'HBA1C', value: 5.69, unit: '%' },
+      { code: 'CREATININE', value: 0.59, unit: 'mg/dL' },
+      { code: 'BP', value: '140/85', unit: 'mmHg' },
+    ]);
+    const exam = buildExam(patientId, { readings });
+    await repository.add(exam);
+    const found = await repository.findByIdForPatient(patientId, exam.id);
+    expect(found).toMatchObject({
+      id: exam.id,
+      patientId,
+      fileName: 'Exámen_Ñandú.pdf',
+      fileType: 'PDF',
+      uploadedAt: new Date('2026-11-14T10:30:00.123Z'),
+      status: 'HIGH',
+      outOfTargetCount: 2,
+    });
+    const values = found!.readings.map(({ code, value, status }) => [code, value, status]);
+    expect(values).toHaveLength(3);
+    expect(values).toEqual(
+      expect.arrayContaining([
+        ['HBA1C', 5.69, 'OPTIMAL'],
+        ['CREATININE', 0.59, 'ATTENTION'],
+        ['BP', '140/85', 'HIGH'],
+      ])
+    );
+  });
+
+  it('lista del más reciente al más antiguo, por id si coincide la fecha, en una consulta', async () => {
+    const at = (iso: string, id = randomUUID()) =>
+      buildExam(patientId, { id, uploadedAt: new Date(iso) });
+    const old = at('2026-10-10T08:45:00Z');
+    const low = at('2026-11-14T10:30:00Z', '11111111-1111-4111-8111-111111111111');
+    const high = at('2026-11-14T10:30:00Z', '99999999-9999-4999-8999-999999999999');
+    const recent = at('2026-12-01T00:00:00Z');
+    for (const exam of [low, recent, old, high]) {
+      await repository.add(exam);
+    }
+    const query = jest.spyOn(pool, 'query');
+    const found = await repository.findAllByPatient(patientId);
+    expect(query).toHaveBeenCalledTimes(1);
+    query.mockRestore();
+    expect(found.map(({ id }) => id)).toEqual([recent.id, high.id, low.id, old.id]);
+    expect(found.map((exam) => [exam.outOfTargetCount, exam.biomarkersCount])).toEqual(
+      Array(4).fill([3, 5])
+    );
+  });
+
+  it('elimina el examen con sus lecturas, sin tocar los demás', async () => {
+    const exam = buildExam();
+    const kept = buildExam();
+    await repository.add(exam);
+    await repository.add(kept);
+    await expect(repository.deleteForPatient(patientId, exam.id)).resolves.toBe(true);
+    await expect(repository.deleteForPatient(patientId, exam.id)).resolves.toBe(false);
+    await expect(repository.findByIdForPatient(patientId, exam.id)).resolves.toBeUndefined();
+    expect((await repository.findAllByPatient(patientId)).map(({ id }) => id)).toEqual([kept.id]);
+    expect(await count('biomarker_readings')).toBe(5);
+  });
+
+  it('solo una de varias eliminaciones simultáneas tiene efecto', async () => {
+    const exam = buildExam();
+    await repository.add(exam);
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () => repository.deleteForPatient(patientId, exam.id))
+    );
+    expect(results.filter(Boolean)).toHaveLength(1);
+  });
+
+  it('un paciente no ve ni elimina los exámenes de otro', async () => {
+    const otherId = await addPatient('0912345675', 'ana@salud.ec');
+    const mine = buildExam();
+    const theirs = buildExam(otherId);
+    await repository.add(mine);
+    await repository.add(theirs);
+
+    expect((await repository.findAllByPatient(patientId)).map(({ id }) => id)).toEqual([mine.id]);
+    expect((await repository.findAllByPatient(otherId)).map(({ id }) => id)).toEqual([theirs.id]);
+    await expect(repository.findByIdForPatient(patientId, theirs.id)).resolves.toBeUndefined();
+    await expect(repository.deleteForPatient(patientId, theirs.id)).resolves.toBe(false);
+    await expect(repository.findByIdForPatient(otherId, theirs.id)).resolves.toMatchObject({
+      id: theirs.id,
+      biomarkersCount: 5,
+    });
   });
 });

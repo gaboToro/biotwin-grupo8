@@ -2,16 +2,28 @@ import { Router } from 'express';
 import request from 'supertest';
 import { createApiRouter } from '../../src/apiRouter';
 import { examAnalysisUnavailable, examUnreadable } from '../../src/modules/exams/application/errors';
+import { DeleteExamUseCase } from '../../src/modules/exams/application/DeleteExamUseCase';
+import { GetExamUseCase } from '../../src/modules/exams/application/GetExamUseCase';
+import { ListExamsUseCase } from '../../src/modules/exams/application/ListExamsUseCase';
 import { UploadExamUseCase } from '../../src/modules/exams/application/UploadExamUseCase';
+import { MedicalExamDocument } from '../../src/modules/exams/domain/MedicalExamDocument';
 import { createExamsRouter } from '../../src/modules/exams/infrastructure/examsRouter';
 import { JwtService } from '../../src/shared/auth/JwtService';
 import { createRequireAuth } from '../../src/shared/auth/requireAuth';
 import { UnauthenticatedError } from '../../src/shared/errors/UnauthenticatedError';
 import { buildTestApp } from '../testApp';
-import { InMemoryExamRepository, PDF, StubBiomarkerExtractor } from './fakes';
+import {
+  buildReadings,
+  DOC_09_BIOMARKERS,
+  InMemoryExamRepository,
+  PDF,
+  StubBiomarkerExtractor,
+} from './fakes';
 
 const FIVE_MB = 5 * 1024 * 1024;
 const PATIENT_ID = '3f0c1a52-6f0e-4a53-9d53-0d9a0f3c8b11';
+const OTHER_PATIENT_ID = '8b1d7c0e-2f43-4c1b-a0a5-6f2f1f0c9d22';
+const EXAM_ID = 'c56a4180-65aa-42ec-a945-5fd21dec0538';
 const errorBody = (code: string) => ({ code, message: expect.any(String) });
 const pdfOfSize = (size: number) => Buffer.concat([PDF, Buffer.alloc(size - PDF.length)]);
 
@@ -33,14 +45,45 @@ function setup() {
     apiRouter: createApiRouter({
       authRouter: Router(),
       requireAuth: createRequireAuth(tokens),
-      protectedRouters: { '/exams': createExamsRouter({ uploadExam, maxUploadSizeMb: 5 }) },
+      protectedRouters: {
+        '/exams': createExamsRouter({
+          uploadExam,
+          listExams: new ListExamsUseCase(exams),
+          getExam: new GetExamUseCase(exams),
+          deleteExam: new DeleteExamUseCase(exams),
+          maxUploadSizeMb: 5,
+        }),
+      },
     }),
   });
   const post = () =>
     request(app)
       .post('/api/exams/upload')
       .set('Authorization', `Bearer ${tokens.issue(PATIENT_ID)}`);
-  return { app, exams, extractor, post };
+  const as = (patientId: string) => {
+    const authorization = `Bearer ${tokens.issue(patientId)}`;
+    return {
+      get: (path = '') => request(app).get(`/api/exams${path}`).set('Authorization', authorization),
+      delete: (path: string) =>
+        request(app).delete(`/api/exams${path}`).set('Authorization', authorization),
+    };
+  };
+  const addExam = (
+    overrides: Partial<Parameters<typeof MedicalExamDocument.create>[0]> = {}
+  ): MedicalExamDocument => {
+    const exam = MedicalExamDocument.create({
+      id: EXAM_ID,
+      patientId: PATIENT_ID,
+      fileName: 'Laboratorio.pdf',
+      fileType: 'PDF',
+      uploadedAt: new Date('2026-11-14T10:30:00Z'),
+      readings: buildReadings(),
+      ...overrides,
+    });
+    exams.exams.push(exam);
+    return exam;
+  };
+  return { app, exams, extractor, post, as, addExam };
 }
 
 describe('POST /api/exams/upload', () => {
@@ -152,5 +195,139 @@ describe('POST /api/exams/upload', () => {
     const response = await post().attach('file', PDF, 'a.pdf');
     expect(response.status).toBe(401);
     expect(response.body).toEqual(errorBody('UNAUTHENTICATED'));
+  });
+});
+
+describe('GET /api/exams', () => {
+  it('devuelve los exámenes del más reciente al más antiguo, con el contrato exacto', async () => {
+    const { as, addExam } = setup();
+    addExam({
+      id: '0b9f3c1e-55d4-4f0e-8d51-0c1c2f4f7a01',
+      fileName: 'Antiguo.jpg',
+      fileType: 'JPG',
+      uploadedAt: new Date('2026-10-10T08:45:00Z'),
+      readings: buildReadings([DOC_09_BIOMARKERS[3]!]),
+    });
+    addExam();
+    const response = await as(PATIENT_ID).get();
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual([
+      {
+        id: EXAM_ID,
+        fileName: 'Laboratorio.pdf',
+        fileType: 'PDF',
+        uploadedAt: '2026-11-14T10:30:00.000Z',
+        outOfTargetCount: 3,
+      },
+      {
+        id: '0b9f3c1e-55d4-4f0e-8d51-0c1c2f4f7a01',
+        fileName: 'Antiguo.jpg',
+        fileType: 'JPG',
+        uploadedAt: '2026-10-10T08:45:00.000Z',
+        outOfTargetCount: 0,
+      },
+    ]);
+    expect(response.headers['cache-control']).toBe('no-store');
+  });
+
+  it('devuelve una lista vacía sin exámenes propios', async () => {
+    const { as, addExam } = setup();
+    addExam();
+    const response = await as(OTHER_PATIENT_ID).get();
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual([]);
+  });
+});
+
+describe('GET /api/exams/:id', () => {
+  it('devuelve el detalle exacto, sin fileUrl', async () => {
+    const { as, addExam } = setup();
+    addExam({ readings: buildReadings([DOC_09_BIOMARKERS[3]!, DOC_09_BIOMARKERS[0]!]) });
+    const response = await as(PATIENT_ID).get(`/${EXAM_ID}`);
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      id: EXAM_ID,
+      fileName: 'Laboratorio.pdf',
+      fileType: 'PDF',
+      uploadedAt: '2026-11-14T10:30:00.000Z',
+      biomarkers: [
+        {
+          code: 'TRIGLYCERIDES',
+          name: 'Triglicéridos (grasas)',
+          value: 212,
+          unit: 'mg/dL',
+          targetLabel: 'Meta: menos de 150',
+          status: 'HIGH',
+          inTarget: false,
+          scaleMin: 0,
+          scaleTargetMin: 0,
+          scaleTargetMax: 150,
+          scaleMax: 300,
+        },
+        {
+          code: 'BP',
+          name: 'Presión arterial',
+          value: '118/76',
+          unit: 'mmHg',
+          targetLabel: 'Meta: de 90/60 a 119/79',
+          status: 'OPTIMAL',
+          inTarget: true,
+        },
+      ],
+    });
+  });
+});
+
+describe('DELETE /api/exams/:id', () => {
+  it('elimina una vez; después el examen ya no existe', async () => {
+    const { as, addExam } = setup();
+    addExam();
+    const patient = as(PATIENT_ID);
+    const first = await patient.delete(`/${EXAM_ID}`);
+    expect(first.status).toBe(200);
+    expect(first.body).toEqual({ deleted: true });
+
+    expect((await patient.delete(`/${EXAM_ID}`)).status).toBe(404);
+    expect((await patient.get(`/${EXAM_ID}`)).status).toBe(404);
+    expect((await patient.get()).body).toEqual([]);
+  });
+});
+
+describe('Acceso a exámenes', () => {
+  it('responde igual si el examen es ajeno, no existe o el id es inválido, y no borra nada', async () => {
+    const { exams, as, addExam } = setup();
+    addExam();
+    const findById = jest.spyOn(exams, 'findByIdForPatient');
+    const other = as(OTHER_PATIENT_ID);
+    const responses = [
+      await other.get(`/${EXAM_ID}`),
+      await other.delete(`/${EXAM_ID}`),
+      await other.get('/11111111-1111-4111-8111-111111111111'),
+      await other.delete('/11111111-1111-4111-8111-111111111111'),
+      await other.get('/no-es-uuid'),
+      await other.delete('/no-es-uuid'),
+      await other.get(`/${EXAM_ID}'--`),
+    ];
+    for (const response of responses) {
+      expect(response.status).toBe(404);
+      expect(response.body).toEqual(responses[0]!.body);
+    }
+    expect(responses[0]!.body).toEqual(errorBody('EXAM_NOT_FOUND'));
+    expect(findById).not.toHaveBeenCalledWith(expect.anything(), 'no-es-uuid');
+    expect((await as(PATIENT_ID).get(`/${EXAM_ID}`)).status).toBe(200);
+  });
+
+  it('devuelve 401 sin token en las tres rutas', async () => {
+    const { app, exams, addExam } = setup();
+    addExam();
+    for (const response of [
+      await request(app).get('/api/exams'),
+      await request(app).get(`/api/exams/${EXAM_ID}`),
+      await request(app).delete(`/api/exams/${EXAM_ID}`),
+    ]) {
+      expect(response.status).toBe(401);
+      expect(response.body).toEqual(errorBody('UNAUTHENTICATED'));
+    }
+    expect(exams.exams).toHaveLength(1);
   });
 });

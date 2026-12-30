@@ -2,6 +2,8 @@ import type {
   BiomarkerExtractor,
   ExtractedBiomarker,
 } from '../../src/modules/exams/application/ports';
+import { BiomarkerReading } from '../../src/modules/exams/domain/BiomarkerReading';
+import type { BiomarkerCode } from '../../src/modules/exams/domain/biomarkerDefinitions';
 import type { IExamRepository } from '../../src/modules/exams/domain/IExamRepository';
 import type { MedicalExamDocument } from '../../src/modules/exams/domain/MedicalExamDocument';
 
@@ -18,11 +20,35 @@ export const DOC_09_BIOMARKERS: ExtractedBiomarker[] = [
   { code: 'CREATININE', value: 0.9, unit: 'mg/dL' },
 ];
 
+export const buildReadings = (biomarkers = DOC_09_BIOMARKERS) =>
+  biomarkers.map(({ code, value, unit }) =>
+    BiomarkerReading.create({ code: code as BiomarkerCode, value, unit })
+  );
+
 export class InMemoryExamRepository implements IExamRepository {
-  readonly exams: MedicalExamDocument[] = [];
+  exams: MedicalExamDocument[] = [];
 
   async add(exam: MedicalExamDocument): Promise<void> {
     this.exams.push(exam);
+  }
+
+  async findAllByPatient(patientId: string): Promise<MedicalExamDocument[]> {
+    return this.exams
+      .filter((exam) => exam.patientId === patientId)
+      .sort((a, b) => b.uploadedAt.getTime() - a.uploadedAt.getTime());
+  }
+
+  async findByIdForPatient(
+    patientId: string,
+    examId: string
+  ): Promise<MedicalExamDocument | undefined> {
+    return this.exams.find((exam) => exam.patientId === patientId && exam.id === examId);
+  }
+
+  async deleteForPatient(patientId: string, examId: string): Promise<boolean> {
+    const exam = await this.findByIdForPatient(patientId, examId);
+    this.exams = this.exams.filter((other) => other !== exam);
+    return exam !== undefined;
   }
 }
 
