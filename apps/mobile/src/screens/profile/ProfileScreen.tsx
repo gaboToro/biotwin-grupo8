@@ -15,8 +15,21 @@ import { AppText, BrandLogo, Icon } from '../../components';
 import { useAuth } from '../../hooks';
 import { RootStackParamList } from '../../navigation/types';
 import { profileService } from '../../services';
-import { colors, spacing } from '../../theme';
-import { ProfileResponse } from '../../types';
+import { colors, radii, spacing } from '../../theme';
+import { HealthStatus, ProfileResponse } from '../../types';
+import {
+  getBmiStatus,
+  getBodyFatStatus,
+  getMuscleMassStatus,
+  getWeightDeltaLabel,
+} from '../../utils/bodyMetricsStatus';
+import { formatSpanishDate } from '../../utils/formatters';
+
+const statusColorMap: Record<HealthStatus, string> = {
+  OPTIMAL: colors.status.optimal.text,
+  ATTENTION: colors.status.attention.text,
+  HIGH: colors.status.high.text,
+};
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Profile'>;
 
@@ -70,35 +83,54 @@ export function ProfileScreen({ navigation }: Props) {
             </AppText>
           </View>
 
-          {/* Medidas corporales */}
+          {/* Medidas corporales (o estado vacío para usuarios nuevos) */}
           <View style={styles.metricsSection}>
-            <AppText variant="h3">{`Medidas del ${profile.metrics.measuredAt}`}</AppText>
+            {profile.metrics ? (
+              (() => {
+                const m = profile.metrics;
+                const fat = getBodyFatStatus(m.bodyFatPct);
+                const muscle = getMuscleMassStatus(m.muscleMassPct);
+                const bmi = getBmiStatus(m.bmi);
+                return (
+                  <>
+                    <AppText variant="h3">{`Medidas del ${formatSpanishDate(m.measuredAt)}`}</AppText>
 
-            <MetricRow
-              label="Peso"
-              statusText={`Bajó ${Math.abs(profile.metrics.weightDeltaKg).toFixed(1)} kg`}
-              statusColor={colors.text.muted}
-              value={`${profile.metrics.weightKg.toFixed(1)} kg`}
-            />
-            <MetricRow
-              label="Grasa corporal"
-              statusText="▲ Límite"
-              statusColor={colors.status.attention.text}
-              value={`${profile.metrics.bodyFatPct.toFixed(1)} %`}
-            />
-            <MetricRow
-              label="Masa muscular"
-              statusText="● Óptimo"
-              statusColor={colors.status.optimal.text}
-              value={`${profile.metrics.muscleMassPct.toFixed(1)} %`}
-            />
-            <MetricRow
-              label="IMC"
-              statusText="▲ Atención"
-              statusColor={colors.status.attention.text}
-              value={`${profile.metrics.bmi.toFixed(1)}`}
-              isLast
-            />
+                    <MetricRow
+                      label="Peso"
+                      statusText={getWeightDeltaLabel(m.weightDeltaKg)}
+                      statusColor={colors.text.muted}
+                      value={`${m.weightKg.toFixed(1)} kg`}
+                    />
+                    <MetricRow
+                      label="Grasa corporal"
+                      statusText={`${fat.symbol} ${fat.label}`}
+                      statusColor={statusColorMap[fat.status]}
+                      value={`${m.bodyFatPct.toFixed(1)} %`}
+                    />
+                    <MetricRow
+                      label="Masa muscular"
+                      statusText={`${muscle.symbol} ${muscle.label}`}
+                      statusColor={statusColorMap[muscle.status]}
+                      value={`${m.muscleMassPct.toFixed(1)} %`}
+                    />
+                    <MetricRow
+                      label="IMC"
+                      statusText={`${bmi.symbol} ${bmi.label}`}
+                      statusColor={statusColorMap[bmi.status]}
+                      value={`${m.bmi.toFixed(1)}`}
+                      isLast
+                    />
+                  </>
+                );
+              })()
+            ) : (
+              <View style={styles.emptyMetrics}>
+                <AppText variant="bodySemiBold">Aún no tienes medidas registradas</AppText>
+                <AppText variant="caption" tone="muted">
+                  Cuando registres tu peso y composición corporal, aparecerán aquí.
+                </AppText>
+              </View>
+            )}
           </View>
 
           {/* Banda inferior: Cuenta y privacidad */}
@@ -226,6 +258,14 @@ const styles = StyleSheet.create({
   metricsSection: {
     paddingHorizontal: spacing.screenHorizontal,
     gap: spacing.xs,
+  },
+  emptyMetrics: {
+    backgroundColor: colors.surface.subtle,
+    borderWidth: 1,
+    borderColor: colors.border.default,
+    borderRadius: radii.card,
+    padding: spacing.lg,
+    gap: spacing.xxs,
   },
   metricRow: {
     flexDirection: 'row',

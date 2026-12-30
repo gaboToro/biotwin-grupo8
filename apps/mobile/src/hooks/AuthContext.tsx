@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useEffect, useState } from 'react';
-import { authService, profileService, tokenStorage } from '../services';
+import { authService, isUnauthorizedError, profileService, tokenStorage } from '../services';
 import { LoginPayload, RegisterPayload, UserSummary } from '../types';
 
 export interface AuthContextValue {
@@ -34,9 +34,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             });
           }
         }
-      } catch {
-        await tokenStorage.clearToken();
-        if (mounted) setUser(null);
+      } catch (error) {
+        // Solo borrar el token si el backend confirmó sesión inválida/expirada (401)
+        if (isUnauthorizedError(error)) {
+          await tokenStorage.clearToken();
+          if (mounted) setUser(null);
+        }
       } finally {
         if (mounted) setIsLoading(false);
       }

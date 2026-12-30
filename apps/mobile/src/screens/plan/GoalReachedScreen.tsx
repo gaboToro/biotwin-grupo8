@@ -140,14 +140,12 @@ export function GoalReachedScreen({ navigation }: Props) {
 
   useEffect(() => {
     let active = true;
-    activityService
-      .syncSteps({ date: '2026-11-14', steps: 8000, sleepHours: null })
-      .then((data) => {
-        if (active) {
-          setPlan(data);
-          if (data.rewards[0]) setSelectedId(data.rewards[0].id);
-        }
-      });
+    activityService.getPlan().then((data) => {
+      if (active) {
+        setPlan(data);
+        if (data.rewards[0]) setSelectedId(data.rewards[0].id);
+      }
+    });
     return () => {
       active = false;
     };

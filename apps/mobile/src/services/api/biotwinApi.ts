@@ -18,6 +18,7 @@ import {
   UploadExamResponse,
 } from '../../types';
 import { getMockExamList, mockState } from '../mocks/mockData';
+import { parseApiError } from './apiError';
 import { API_CONFIG, tokenStorage } from './config';
 
 const waitMock = () =>
@@ -45,7 +46,7 @@ async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> 
 
   if (!response.ok) {
     const errorBody = await response.text();
-    throw new Error(errorBody || `Error HTTP ${response.status}`);
+    throw parseApiError(errorBody, response.status);
   }
   return (await response.json()) as T;
 }
@@ -234,6 +235,14 @@ export const twinService = {
 };
 
 export const activityService = {
+  async getPlan(): Promise<PlanActivityResponse> {
+    if (API_CONFIG.useMocks) {
+      await waitMock();
+      return structuredClone(mockState.plan);
+    }
+    return requestJson<PlanActivityResponse>('/activity/plan');
+  },
+
   // Sincroniza los pasos del día y desbloquea recompensas al cumplir los días requeridos
   async syncSteps(payload: StepsSyncPayload): Promise<PlanActivityResponse> {
     if (API_CONFIG.useMocks) {

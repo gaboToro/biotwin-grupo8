@@ -49,7 +49,7 @@ export interface BodyMetrics {
 
 export interface ProfileResponse {
   user: Omit<UserSummary, 'id'>;
-  metrics: BodyMetrics;
+  metrics: BodyMetrics | null;
   sensorsEnabled: boolean;
 }
 
