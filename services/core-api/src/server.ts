@@ -6,6 +6,9 @@ import type { Pool } from 'pg';
 import { createApiRouter } from './apiRouter';
 import { createApp } from './app';
 import type { ExamUploadedAndParsedEvent } from './modules/exams/application/ExamUploadedAndParsedEvent';
+import { DeleteExamUseCase } from './modules/exams/application/DeleteExamUseCase';
+import { GetExamUseCase } from './modules/exams/application/GetExamUseCase';
+import { ListExamsUseCase } from './modules/exams/application/ListExamsUseCase';
 import { UploadExamUseCase } from './modules/exams/application/UploadExamUseCase';
 import { AiRagBiomarkerExtractor } from './modules/exams/infrastructure/AiRagBiomarkerExtractor';
 import { createExamsRouter } from './modules/exams/infrastructure/examsRouter';
@@ -41,6 +44,7 @@ function buildApiRouter(config: AppConfig, pool: Pool): Router {
     passwordHasher: new ScryptPasswordHasher(),
     tokenIssuer: tokens,
   };
+  const exams = new PostgresExamRepository(pool);
   // CORE-10 se suscribirá para invalidar la caché del gemelo digital
   const events = new InMemoryEventPublisher<ExamUploadedAndParsedEvent>();
   return createApiRouter({
@@ -60,7 +64,7 @@ function buildApiRouter(config: AppConfig, pool: Pool): Router {
       }),
       '/exams': createExamsRouter({
         uploadExam: new UploadExamUseCase({
-          exams: new PostgresExamRepository(pool),
+          exams,
           extractor: new AiRagBiomarkerExtractor({
             baseUrl: config.aiRagInternalUrl,
             timeoutMs: AI_RAG_TIMEOUT_MS,
@@ -69,6 +73,9 @@ function buildApiRouter(config: AppConfig, pool: Pool): Router {
           now: () => new Date(),
           generateId: randomUUID,
         }),
+        listExams: new ListExamsUseCase(exams),
+        getExam: new GetExamUseCase(exams),
+        deleteExam: new DeleteExamUseCase(exams),
         maxUploadSizeMb: config.uploads.maxSizeMb,
       }),
     },

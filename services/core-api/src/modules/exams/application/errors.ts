@@ -45,3 +45,7 @@ export const examAnalysisUnavailable = (options?: ErrorOptions) =>
     'No podemos analizar tu examen en este momento. Inténtalo de nuevo en unos minutos.',
     options
   );
+
+// Igual si no existe o es de otro paciente: no se revela cuál de los dos casos es
+export const examNotFound = () =>
+  new AppError('NOT_FOUND', 'EXAM_NOT_FOUND', 'No encontramos este examen. Quizá ya lo eliminaste.');
