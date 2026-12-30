@@ -206,8 +206,9 @@ def build_fallback_zone_summary(evaluation: ZoneEvaluation) -> BodyZoneSummary:
     """Construye una recomendación clínica segura y coloquial sin depender de BD ni LLM."""
     summary, habits_raw, alert = FALLBACK_TEMPLATES[(evaluation.zone, evaluation.status)]
     if evaluation.rising_codes and evaluation.status != "HIGH":
+        base_summary = summary.rstrip(" :.")
         summary = (
-            f"{summary} Además, detectamos una tendencia en ascenso en tu historial reciente."
+            f"{base_summary}. Además, detectamos una tendencia en ascenso en tu historial reciente."
         )
     return BodyZoneSummary(
         zone=evaluation.zone,

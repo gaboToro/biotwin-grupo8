@@ -125,8 +125,9 @@ def synthesize_zone_summary(
     primary = matches[0]
     summary = primary.plain_explanation
     if evaluation.rising_codes and evaluation.status != "HIGH":
+        base_summary = summary.rstrip(" :.")
         summary = (
-            f"{summary} Notamos una tendencia en ascenso en tu historial reciente."
+            f"{base_summary}. Notamos una tendencia en ascenso en tu historial reciente."
         )
 
     if settings.has_gemini_api_key and settings.gemini_api_key is not None:

@@ -1,8 +1,9 @@
 # ==============================================================================
 # BioTwin — Entorno Local Aislado (ADR-06)
-# Levanta PostgreSQL 16 con extensión pgvector y Redis 7 alineados a .env.example
+# Levanta PostgreSQL 16 (pgvector), Redis 7 y el microservicio privado ai-rag-api
 # Uso:
-#   docker compose up -d
+#   docker compose up -d postgres redis        # Solo BD y caché (para core-api local)
+#   docker compose up -d --build               # Todo el stack local + ai-rag-api
 #   docker compose down
 # ==============================================================================
 
@@ -42,6 +43,34 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    networks:
+      - biotwin-net
+
+  ai-rag-api:
+    build:
+      context: ./services/ai-rag-api
+      dockerfile: Dockerfile
+    container_name: biotwin-ai-rag-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      AI_RAG_API_PORT: 8000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-biotwin_user}:${POSTGRES_PASSWORD:-biotwin_local_password}@postgres:5432/${POSTGRES_DB:-biotwin_db}
+      MAX_UPLOAD_SIZE_MB: ${MAX_UPLOAD_SIZE_MB:-5}
+      ALLOWED_UPLOAD_MIMES: ${ALLOWED_UPLOAD_MIMES:-application/pdf,image/jpeg,image/png}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      ENABLE_TEMPLATE_FALLBACK: ${ENABLE_TEMPLATE_FALLBACK:-true}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-local}
+    ports:
+      - "${AI_RAG_API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     networks:
       - biotwin-net
 
