@@ -14,7 +14,11 @@ const STATUS_BY_KIND: Record<AppErrorKind, number> = {
   FORBIDDEN: 403,
   NOT_FOUND: 404,
   CONFLICT: 409,
+  PAYLOAD_TOO_LARGE: 413,
+  UNSUPPORTED_MEDIA_TYPE: 415,
+  UNPROCESSABLE: 422,
   RATE_LIMITED: 429,
+  UNAVAILABLE: 503,
 };
 
 const INTERNAL_ERROR: HttpError = {
@@ -55,7 +59,8 @@ export const notFoundHandler: RequestHandler = (_req, _res, next) => {
 // Express identifica un manejador de errores por sus cuatro parámetros
 export const errorHandler: ErrorRequestHandler = (error, req, res, _next) => {
   const { status, code, message } = toHttpError(error);
-  if (status >= 500) {
+  // Un AppError es un caso previsto: si hace falta, lo registra quien lo detecta
+  if (status >= 500 && !(error instanceof AppError)) {
     // Sin URL ni cuerpo: podrían incluir datos personales
     console.error('[http] Error interno', { method: req.method, ...describeError(error) });
   }

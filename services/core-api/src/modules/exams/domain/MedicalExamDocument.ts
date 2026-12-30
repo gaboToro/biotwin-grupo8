@@ -3,7 +3,7 @@ import { InvalidExamDataError } from './errors';
 import { worstStatus, type HealthStatus } from './healthStatus';
 
 const FILE_TYPES = ['PDF', 'JPG', 'PNG'] as const;
-const MAX_FILE_NAME_LENGTH = 255;
+export const MAX_FILE_NAME_LENGTH = 255;
 
 export type ExamFileType = (typeof FILE_TYPES)[number];
 

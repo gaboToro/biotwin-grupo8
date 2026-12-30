@@ -5,6 +5,11 @@ import type { Router } from 'express';
 import type { Pool } from 'pg';
 import { createApiRouter } from './apiRouter';
 import { createApp } from './app';
+import type { ExamUploadedAndParsedEvent } from './modules/exams/application/ExamUploadedAndParsedEvent';
+import { UploadExamUseCase } from './modules/exams/application/UploadExamUseCase';
+import { AiRagBiomarkerExtractor } from './modules/exams/infrastructure/AiRagBiomarkerExtractor';
+import { createExamsRouter } from './modules/exams/infrastructure/examsRouter';
+import { PostgresExamRepository } from './modules/exams/infrastructure/PostgresExamRepository';
 import { GetProfileUseCase } from './modules/identity-profile/application/GetProfileUseCase';
 import { LoginUseCase } from './modules/identity-profile/application/LoginUseCase';
 import { RegisterPatientUseCase } from './modules/identity-profile/application/RegisterPatientUseCase';
@@ -20,9 +25,12 @@ import { closeRedis, connectRedis, createRedisClient, pingRedis } from './shared
 import { ConfigError, loadConfig, type AppConfig } from './shared/config/env';
 import { createPool, pingPostgres } from './shared/database/pool';
 import { describeError } from './shared/errors/describeError';
+import { InMemoryEventPublisher } from './shared/events/InMemoryEventPublisher';
 import { createShutdown } from './shared/lifecycle/shutdown';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
+// Holgura sobre los 15 s que ai-rag-api espera a Gemini
+const AI_RAG_TIMEOUT_MS = 25_000;
 
 // Conecta los módulos con sus adaptadores reales
 function buildApiRouter(config: AppConfig, pool: Pool): Router {
@@ -33,6 +41,8 @@ function buildApiRouter(config: AppConfig, pool: Pool): Router {
     passwordHasher: new ScryptPasswordHasher(),
     tokenIssuer: tokens,
   };
+  // CORE-10 se suscribirá para invalidar la caché del gemelo digital
+  const events = new InMemoryEventPublisher<ExamUploadedAndParsedEvent>();
   return createApiRouter({
     authRouter: createAuthRouter({
       registerPatient: new RegisterPatientUseCase({
@@ -47,6 +57,19 @@ function buildApiRouter(config: AppConfig, pool: Pool): Router {
       '/profile': createProfileRouter({
         getProfile: new GetProfileUseCase(identity),
         updateProfile: new UpdateProfileUseCase(identity),
+      }),
+      '/exams': createExamsRouter({
+        uploadExam: new UploadExamUseCase({
+          exams: new PostgresExamRepository(pool),
+          extractor: new AiRagBiomarkerExtractor({
+            baseUrl: config.aiRagInternalUrl,
+            timeoutMs: AI_RAG_TIMEOUT_MS,
+          }),
+          events,
+          now: () => new Date(),
+          generateId: randomUUID,
+        }),
+        maxUploadSizeMb: config.uploads.maxSizeMb,
       }),
     },
   });

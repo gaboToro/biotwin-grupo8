@@ -1,4 +1,5 @@
 import { DatabaseError, type Pool } from 'pg';
+import { withTransaction } from '../../../shared/database/withTransaction';
 import { ConsentRecord } from '../domain/ConsentRecord';
 import { Email } from '../domain/Email';
 import { AccountAlreadyExistsError, EmailNotAvailableError } from '../domain/errors';
@@ -34,38 +35,30 @@ export class PostgresPatientRepository implements IPatientRepository {
   constructor(private readonly pool: Pool) {}
 
   async add(account: PatientAccount): Promise<void> {
-    const client = await this.pool.connect();
-    let connectionError: Error | undefined;
     try {
-      await client.query('BEGIN');
-      await client.query(
-        `INSERT INTO patients (id, full_name, national_id, email, password_hash, plan_tier)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
-        [
-          account.id,
-          account.fullName.value,
-          account.nationalId.value,
-          account.email.value,
-          account.passwordHash,
-          account.planTier,
-        ]
-      );
-      await client.query(
-        `INSERT INTO patient_consents (patient_id, policy_version, accepted_at)
-         VALUES ($1, $2, $3)`,
-        [account.id, account.consent.policyVersion, account.consent.acceptedAt]
-      );
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK').catch((rollbackError: Error) => {
-        connectionError = rollbackError;
+      await withTransaction(this.pool, async (client) => {
+        await client.query(
+          `INSERT INTO patients (id, full_name, national_id, email, password_hash, plan_tier)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
+          [
+            account.id,
+            account.fullName.value,
+            account.nationalId.value,
+            account.email.value,
+            account.passwordHash,
+            account.planTier,
+          ]
+        );
+        await client.query(
+          `INSERT INTO patient_consents (patient_id, policy_version, accepted_at)
+           VALUES ($1, $2, $3)`,
+          [account.id, account.consent.policyVersion, account.consent.acceptedAt]
+        );
       });
+    } catch (error) {
       throw violatesUnique(error, EMAIL_CONSTRAINT, NATIONAL_ID_CONSTRAINT)
         ? new AccountAlreadyExistsError({ cause: error })
         : error;
-    } finally {
-      // Si falló el ROLLBACK, la conexión se descarta en lugar de volver al pool
-      client.release(connectionError);
     }
   }
 
