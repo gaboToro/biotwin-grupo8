@@ -54,7 +54,20 @@ temp/
 *.docx
 
 # ==========================================
-# 5. Sistema Operativo e IDEs
+# 5. Infraestructura como Código (Terraform)
+# ==========================================
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+override.tf
+override.tf.json
+.terraform.lock.hcl
+
+# ==========================================
+# 6. Sistema Operativo e IDEs
 # ==========================================
 .DS_Store
 Thumbs.db
