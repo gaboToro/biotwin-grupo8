@@ -1,0 +1,17 @@
+# ==============================================================================
+# Plantilla segura de variables para Terraform (copiar a terraform.tfvars localmente)
+# NUNCA subir terraform.tfvars ni claves reales al repositorio (ADR-07).
+# Los secretos sensibles (postgres_admin_password, jwt_secret, gemini_api_key)
+# deben inyectarse mediante variables de entorno TF_VAR_*.
+# ==============================================================================
+
+project_name             = "biotwin"
+environment              = "dev"
+location                 = "mexicocentral"
+min_replicas             = 0 # Cambiar a 2 para la defensa final (Alta Disponibilidad — ADR-05)
+max_replicas             = 3
+postgres_admin_user      = "biotwin_admin"
+postgres_db_name         = "biotwin_db"
+postgres_sku_name        = "B_Standard_B1ms"
+enable_redis             = true
+enable_template_fallback = true
