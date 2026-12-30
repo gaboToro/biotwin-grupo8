@@ -1,0 +1,82 @@
+# Pipeline de Integración Continua exclusivo para ai-rag-api e infraestructura local
+name: AI-RAG & Infra CI
+
+on:
+  pull_request:
+    branches:
+      - qa
+      - main
+    # Solo se activa si cambian archivos de código de ai-rag-api, docker-compose o este workflow
+    paths:
+      - 'services/ai-rag-api/**'
+      - '!services/ai-rag-api/**/*.md'
+      - 'docker-compose.yml'
+      - '.github/workflows/ci-ai-rag.yml'
+  push:
+    branches:
+      - qa
+      - main
+    paths:
+      - 'services/ai-rag-api/**'
+      - '!services/ai-rag-api/**/*.md'
+      - 'docker-compose.yml'
+      - '.github/workflows/ci-ai-rag.yml'
+
+jobs:
+  validate-ai-rag:
+    name: Ruff, Pytest (pgvector) y Docker Build (Python 3.12)
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: biotwin_user
+          POSTGRES_PASSWORD: biotwin_local_password
+          POSTGRES_DB: biotwin_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U biotwin_user -d biotwin_db"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      DATABASE_URL: postgresql://biotwin_user:biotwin_local_password@localhost:5432/biotwin_db
+      BIOTWIN_RUN_PGVECTOR_TESTS: '1'
+      ENABLE_TEMPLATE_FALLBACK: 'true'
+      EMBEDDING_PROVIDER: local
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.12 con caché de pip
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: |
+            services/ai-rag-api/requirements.txt
+            services/ai-rag-api/requirements-dev.txt
+
+      - name: Instalar dependencias de desarrollo y pruebas
+        working-directory: services/ai-rag-api
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Verificar estilo y reglas estáticas (Ruff)
+        working-directory: services/ai-rag-api
+        run: ruff check app scripts tests
+
+      - name: Ejecutar suite completa Pytest (OCR, Predictor, Filtro Ético y pgvector)
+        working-directory: services/ai-rag-api
+        run: pytest -v
+
+      - name: Validar sintaxis de docker-compose.yml
+        run: docker compose config -q
+
+      - name: Validar construcción de imagen Docker (python:3.12-slim)
+        run: docker build -t biotwin-ai-rag-api:ci ./services/ai-rag-api
