@@ -1,0 +1,18 @@
+[project]
+name = "biotwin-ai-rag-api"
+version = "0.1.0"
+description = "Microservicio privado de OCR, predicción longitudinal, RAG pgvector y Filtro Clínico Ético para BioTwin."
+requires-python = ">=3.12,<3.13"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-ra -q"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["B008"]
