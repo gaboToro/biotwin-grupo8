@@ -2,6 +2,7 @@
 
 from fastapi import FastAPI
 
+from app.api.ocr_router import router as ocr_router
 from app.core.config import Settings, get_settings
 from app.core.database import ping_database
 from app.core.schemas import HealthResponse
@@ -20,6 +21,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "y Filtro Clínico Ético con política estricta de CERO PII (LOPDP)."
         ),
     )
+    application.state.settings = cfg
+    application.include_router(ocr_router)
 
     @application.get("/health", response_model=HealthResponse, tags=["health"])
     def health() -> HealthResponse:
