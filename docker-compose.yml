@@ -1,0 +1,54 @@
+# ==============================================================================
+# BioTwin — Entorno Local Aislado (ADR-06)
+# Levanta PostgreSQL 16 con extensión pgvector y Redis 7 alineados a .env.example
+# Uso:
+#   docker compose up -d
+#   docker compose down
+# ==============================================================================
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: biotwin-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-biotwin_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-biotwin_local_password}
+      POSTGRES_DB: ${POSTGRES_DB:-biotwin_db}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - biotwin_postgres_data:/var/lib/postgresql/data
+      - ./services/ai-rag-api/scripts/init_pgvector.sql:/docker-entrypoint-initdb.d/01-init-pgvector.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-biotwin_user} -d ${POSTGRES_DB:-biotwin_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - biotwin-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: biotwin-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - biotwin_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - biotwin-net
+
+volumes:
+  biotwin_postgres_data:
+  biotwin_redis_data:
+
+networks:
+  biotwin-net:
+    driver: bridge
