@@ -26,6 +26,7 @@ import { MainTabParamList, RootStackParamList } from '../../navigation/types';
 import { activityService } from '../../services';
 import { colors, radii, sizes, spacing } from '../../theme';
 import { PlanActivityResponse } from '../../types';
+import { getTodayIsoDate } from '../../utils/bodyMetricsStatus';
 import { computeStepProgress, formatSteps } from '../../utils/stepProgress';
 
 type Props = CompositeScreenProps<
@@ -51,17 +52,31 @@ export function PlanScreen({ navigation }: Props) {
 
   useEffect(() => {
     let active = true;
-    activityService
-      .syncSteps({ date: '2026-11-14', steps: 7420, sleepHours: null })
-      .then((data) => {
-        if (active) setPlan(data);
-      });
+    activityService.getPlan().then((data) => {
+      if (active) setPlan(data);
+    });
     return () => {
       active = false;
     };
   }, []);
 
-  const currentSteps = (plan?.todaySteps ?? 7420) + liveStepsAdded;
+  // Solo sincroniza con el backend cuando el podómetro detecta pasos reales nuevos
+  useEffect(() => {
+    if (!plan || liveStepsAdded <= 0) return;
+    activityService
+      .syncSteps({
+        date: getTodayIsoDate(),
+        steps: plan.todaySteps + liveStepsAdded,
+        sleepHours: null,
+      })
+      .then((updated) => setPlan(updated))
+      .catch(() => {
+        // Mantiene el progreso visible localmente si no hay conexión
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveStepsAdded]);
+
+  const currentSteps = (plan?.todaySteps ?? 0) + liveStepsAdded;
   const progress = computeStepProgress(currentSteps, plan?.dailyGoal ?? 8000);
 
   return (
