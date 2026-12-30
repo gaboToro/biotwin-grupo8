@@ -5,7 +5,11 @@ export type AppErrorKind =
   | 'FORBIDDEN'
   | 'NOT_FOUND'
   | 'CONFLICT'
-  | 'RATE_LIMITED';
+  | 'PAYLOAD_TOO_LARGE'
+  | 'UNSUPPORTED_MEDIA_TYPE'
+  | 'UNPROCESSABLE'
+  | 'RATE_LIMITED'
+  | 'UNAVAILABLE';
 
 // Error esperado de la aplicación. `message` se muestra al paciente: en español y sin datos internos
 export class AppError extends Error {
