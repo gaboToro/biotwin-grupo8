@@ -69,7 +69,7 @@ def classify_biomarker(code: BiomarkerCode, value: float | int | str) -> HealthS
     if code == "GLUCOSE":
         if numeric < 70.0 or numeric >= 126.0:
             return "HIGH"
-        if 70.0 <= numeric <= 99.0:
+        if 70.0 <= numeric < 100.0:
             return "OPTIMAL"
         return "ATTENTION"
 
