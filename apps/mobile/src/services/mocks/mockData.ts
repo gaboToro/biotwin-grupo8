@@ -28,7 +28,7 @@ export const mockState: {
       planTier: 'FREE',
     },
     metrics: {
-      measuredAt: '14 nov 2026',
+      measuredAt: '2026-11-14',
       weightKg: 82.4,
       weightDeltaKg: -1.2,
       bodyFatPct: 27.4,
