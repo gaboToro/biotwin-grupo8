@@ -22,7 +22,9 @@ describe('bodyMetricsStatus', () => {
     expect(getBmiStatus(22).label).toBe('Óptimo');
   });
 
-  it('genera la fecha actual en formato ISO YYYY-MM-DD', () => {
+  it('genera la fecha local en formato ISO YYYY-MM-DD sin saltar a UTC', () => {
     expect(getTodayIsoDate()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const lateLocal = new Date(2026, 10, 14, 23, 30, 0); // 14 nov 2026 23:30 hora local
+    expect(getTodayIsoDate(lateLocal)).toBe('2026-11-14');
   });
 });
