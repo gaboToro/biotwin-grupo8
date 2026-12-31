@@ -6,6 +6,11 @@ import type { Pool } from 'pg';
 import { createApiRouter } from './apiRouter';
 import { createApp } from './app';
 import type { ExamUploadedAndParsedEvent } from './modules/exams/application/ExamUploadedAndParsedEvent';
+import { GetPlanUseCase } from './modules/activity-rewards/application/GetPlanUseCase';
+import { SyncStepsUseCase } from './modules/activity-rewards/application/SyncStepsUseCase';
+import { createActivityRouter } from './modules/activity-rewards/infrastructure/activityRouter';
+import { PostgresActivityRepository } from './modules/activity-rewards/infrastructure/PostgresActivityRepository';
+import { RedisWeeklyStepsCache } from './modules/activity-rewards/infrastructure/RedisWeeklyStepsCache';
 import { DeleteExamUseCase } from './modules/exams/application/DeleteExamUseCase';
 import { GetExamUseCase } from './modules/exams/application/GetExamUseCase';
 import { ListExamsUseCase } from './modules/exams/application/ListExamsUseCase';
@@ -24,7 +29,13 @@ import { createProfileRouter } from './modules/identity-profile/infrastructure/p
 import { ScryptPasswordHasher } from './modules/identity-profile/infrastructure/ScryptPasswordHasher';
 import { JwtService } from './shared/auth/JwtService';
 import { createRequireAuth } from './shared/auth/requireAuth';
-import { closeRedis, connectRedis, createRedisClient, pingRedis } from './shared/cache/redisClient';
+import {
+  closeRedis,
+  connectRedis,
+  createRedisClient,
+  pingRedis,
+  type RedisClient,
+} from './shared/cache/redisClient';
 import { ConfigError, loadConfig, type AppConfig } from './shared/config/env';
 import { createPool, pingPostgres } from './shared/database/pool';
 import { describeError } from './shared/errors/describeError';
@@ -34,9 +45,11 @@ import { createShutdown } from './shared/lifecycle/shutdown';
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 // Holgura sobre los 15 s que ai-rag-api espera a Gemini
 const AI_RAG_TIMEOUT_MS = 25_000;
+// Más allá de esto, PostgreSQL responde antes que la caché
+const CACHE_TIMEOUT_MS = 250;
 
 // Conecta los módulos con sus adaptadores reales
-function buildApiRouter(config: AppConfig, pool: Pool): Router {
+function buildApiRouter(config: AppConfig, pool: Pool, redis: RedisClient): Router {
   const tokens = new JwtService(config.jwt);
   const identity = {
     patients: new PostgresPatientRepository(pool),
@@ -47,6 +60,16 @@ function buildApiRouter(config: AppConfig, pool: Pool): Router {
   const exams = new PostgresExamRepository(pool);
   // CORE-10 se suscribirá para invalidar la caché del gemelo digital
   const events = new InMemoryEventPublisher<ExamUploadedAndParsedEvent>();
+  const activity = {
+    activities: new PostgresActivityRepository(pool),
+    cache: new RedisWeeklyStepsCache(redis, { timeoutMs: CACHE_TIMEOUT_MS }),
+    now: () => new Date(),
+  };
+  // activity-rewards no importa identity-profile: el plan se consulta desde aquí
+  const plans = {
+    hasPlus: async (patientId: string) =>
+      (await identity.patients.findById(patientId))?.planTier === 'PLUS',
+  };
   return createApiRouter({
     authRouter: createAuthRouter({
       registerPatient: new RegisterPatientUseCase({
@@ -78,6 +101,10 @@ function buildApiRouter(config: AppConfig, pool: Pool): Router {
         deleteExam: new DeleteExamUseCase(exams),
         maxUploadSizeMb: config.uploads.maxSizeMb,
       }),
+      '/activity': createActivityRouter({
+        getPlan: new GetPlanUseCase(activity),
+        syncSteps: new SyncStepsUseCase({ ...activity, plans }),
+      }),
     },
   });
 }
@@ -91,7 +118,7 @@ function start(): void {
   const app = createApp({
     rateLimit: config.rateLimit,
     healthChecks: { postgres: () => pingPostgres(pool), redis: () => pingRedis(redis) },
-    apiRouter: buildApiRouter(config, pool),
+    apiRouter: buildApiRouter(config, pool, redis),
   });
   const server = createServer(app);
 
