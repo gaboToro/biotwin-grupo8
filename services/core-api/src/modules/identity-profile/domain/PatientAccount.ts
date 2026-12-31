@@ -59,4 +59,12 @@ export class PatientAccount {
   changePasswordHash(passwordHash: string): PatientAccount {
     return new PatientAccount({ ...this, passwordHash });
   }
+
+  upgradeToPlus(): PatientAccount {
+    return new PatientAccount({ ...this, planTier: 'PLUS' });
+  }
+
+  downgradeToFree(): PatientAccount {
+    return new PatientAccount({ ...this, planTier: 'FREE' });
+  }
 }

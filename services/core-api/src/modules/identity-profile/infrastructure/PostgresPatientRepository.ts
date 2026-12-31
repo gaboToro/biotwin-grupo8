@@ -62,13 +62,14 @@ export class PostgresPatientRepository implements IPatientRepository {
     }
   }
 
-  // Escribir solo las columnas modificadas evita que dos ediciones simultáneas se pisen.
-  // plan_tier no se incluye: lo gestiona la suscripción
+  // Escribir solo las columnas modificadas evita que dos cambios simultáneos se pisen,
+  // como editar el perfil y cambiar de plan
   async update(original: PatientAccount, updated: PatientAccount): Promise<boolean> {
     const changes = [
       { column: 'full_name', from: original.fullName.value, to: updated.fullName.value },
       { column: 'email', from: original.email.value, to: updated.email.value },
       { column: 'password_hash', from: original.passwordHash, to: updated.passwordHash },
+      { column: 'plan_tier', from: original.planTier, to: updated.planTier },
     ].filter(({ from, to }) => from !== to);
     if (changes.length === 0) {
       return true;
