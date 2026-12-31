@@ -62,11 +62,26 @@ const envSchema = databaseSchema
     RATE_LIMIT_WINDOW_MS: integer(60_000, 2_147_483_647),
     RATE_LIMIT_MAX_REQUESTS: integer(60),
     REDIS_URL: url(/^rediss?$/, 'redis://'),
+    SMTP_USER: z.email('debe ser un correo de Gmail').optional(),
+    // Google muestra la contraseña de aplicación con espacios
+    SMTP_PASSWORD: z
+      .string()
+      .transform((value) => value.replace(/\s/g, ''))
+      .refine((value) => value !== '', 'no puede estar vacía')
+      .optional(),
     AI_RAG_INTERNAL_URL: url(/^https?$/, 'http://').default('http://localhost:8000'),
   })
   .refine((env) => env.NODE_ENV !== 'production' || env.JWT_SECRET !== EXAMPLE_JWT_SECRET, {
     path: ['JWT_SECRET'],
     message: 'no puede ser el valor de ejemplo en producción',
+  })
+  .refine((env) => !env.SMTP_USER || env.SMTP_PASSWORD, {
+    path: ['SMTP_PASSWORD'],
+    message: 'es obligatoria si se define SMTP_USER',
+  })
+  .refine((env) => !env.SMTP_PASSWORD || env.SMTP_USER, {
+    path: ['SMTP_USER'],
+    message: 'es obligatoria si se define SMTP_PASSWORD',
   });
 
 // Solo informa nombre y motivo: el valor recibido nunca aparece en el mensaje
@@ -92,6 +107,11 @@ export function parseEnv(source: EnvSource) {
     databaseUrl: env.DATABASE_URL,
     redisUrl: env.REDIS_URL,
     aiRagInternalUrl: env.AI_RAG_INTERNAL_URL,
+    // Opcional: sin correo solo deja de funcionar el canje de premios
+    smtp:
+      env.SMTP_USER && env.SMTP_PASSWORD
+        ? { user: env.SMTP_USER, password: env.SMTP_PASSWORD }
+        : undefined,
   };
 }
 

@@ -7,10 +7,20 @@ import { createApiRouter } from './apiRouter';
 import { createApp } from './app';
 import type { ExamUploadedAndParsedEvent } from './modules/exams/application/ExamUploadedAndParsedEvent';
 import { GetPlanUseCase } from './modules/activity-rewards/application/GetPlanUseCase';
+import type { RewardMailer } from './modules/activity-rewards/application/ports';
+import { RedeemWeeklyRewardUseCase } from './modules/activity-rewards/application/RedeemWeeklyRewardUseCase';
 import { SyncStepsUseCase } from './modules/activity-rewards/application/SyncStepsUseCase';
 import { createActivityRouter } from './modules/activity-rewards/infrastructure/activityRouter';
+import { generateVoucherCode } from './modules/activity-rewards/infrastructure/generateVoucherCode';
 import { PostgresActivityRepository } from './modules/activity-rewards/infrastructure/PostgresActivityRepository';
+import { PostgresRewardVoucherRepository } from './modules/activity-rewards/infrastructure/PostgresRewardVoucherRepository';
 import { RedisWeeklyStepsCache } from './modules/activity-rewards/infrastructure/RedisWeeklyStepsCache';
+import { createRewardsRouter } from './modules/activity-rewards/infrastructure/rewardsRouter';
+import {
+  createGmailTransport,
+  DisabledRewardMailer,
+  SmtpRewardMailer,
+} from './modules/activity-rewards/infrastructure/SmtpRewardMailer';
 import { DeleteExamUseCase } from './modules/exams/application/DeleteExamUseCase';
 import { GetExamUseCase } from './modules/exams/application/GetExamUseCase';
 import { ListExamsUseCase } from './modules/exams/application/ListExamsUseCase';
@@ -50,6 +60,19 @@ const SHUTDOWN_TIMEOUT_MS = 10_000;
 const AI_RAG_TIMEOUT_MS = 25_000;
 // Más allá de esto, PostgreSQL responde antes que la caché
 const CACHE_TIMEOUT_MS = 250;
+const EMAIL_TIMEOUT_MS = 15_000;
+
+// No se comprueba la conexión: un corte de Gmail no debe impedir el arranque
+function createRewardMailer(smtp: AppConfig['smtp']): RewardMailer {
+  if (!smtp) {
+    console.warn('[rewards] Correo sin configurar: el canje de premios no estará disponible');
+    return new DisabledRewardMailer();
+  }
+  return new SmtpRewardMailer(createGmailTransport(smtp), {
+    from: smtp.user,
+    timeoutMs: EMAIL_TIMEOUT_MS,
+  });
+}
 
 // Conecta los módulos con sus adaptadores reales
 function buildApiRouter(config: AppConfig, pool: Pool, redis: RedisClient): Router {
@@ -68,10 +91,15 @@ function buildApiRouter(config: AppConfig, pool: Pool, redis: RedisClient): Rout
     cache: new RedisWeeklyStepsCache(redis, { timeoutMs: CACHE_TIMEOUT_MS }),
     now: () => new Date(),
   };
-  // activity-rewards no importa identity-profile: el plan se consulta desde aquí
+  // activity-rewards no importa identity-profile: el plan y el correo se consultan desde aquí
+  const recipients = {
+    find: async (patientId: string) => {
+      const account = await identity.patients.findById(patientId);
+      return account && { email: account.email.value, hasPlus: account.planTier === 'PLUS' };
+    },
+  };
   const plans = {
-    hasPlus: async (patientId: string) =>
-      (await identity.patients.findById(patientId))?.planTier === 'PLUS',
+    hasPlus: async (patientId: string) => (await recipients.find(patientId))?.hasPlus ?? false,
   };
   return createApiRouter({
     authRouter: createAuthRouter({
@@ -111,6 +139,17 @@ function buildApiRouter(config: AppConfig, pool: Pool, redis: RedisClient): Rout
       '/activity': createActivityRouter({
         getPlan: new GetPlanUseCase(activity),
         syncSteps: new SyncStepsUseCase({ ...activity, plans }),
+      }),
+      '/rewards': createRewardsRouter({
+        redeemReward: new RedeemWeeklyRewardUseCase({
+          activities: activity.activities,
+          vouchers: new PostgresRewardVoucherRepository(pool),
+          recipients,
+          mailer: createRewardMailer(config.smtp),
+          generateCode: generateVoucherCode,
+          generateId: randomUUID,
+          now: activity.now,
+        }),
       }),
     },
   });
