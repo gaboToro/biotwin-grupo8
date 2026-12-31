@@ -31,6 +31,7 @@ describe('Migraciones', () => {
         'medical_exams',
         'patient_consents',
         'patients',
+        'reward_vouchers',
       ])
     );
 
