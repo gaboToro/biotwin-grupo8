@@ -25,9 +25,9 @@ variable "environment" {
 }
 
 variable "location" {
-  description = "Región de Azure habilitada en Azure for Students (ej. mexicocentral, canadacentral, eastus2)."
+  description = "Región de Azure habilitada en Azure for Students (verificada: canadacentral)."
   type        = string
-  default     = "mexicocentral"
+  default     = "canadacentral"
 }
 
 variable "min_replicas" {
