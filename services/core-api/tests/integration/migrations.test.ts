@@ -27,6 +27,7 @@ describe('Migraciones', () => {
       expect.arrayContaining([
         'biomarker_readings',
         'body_metrics',
+        'daily_activity_logs',
         'medical_exams',
         'patient_consents',
         'patients',
