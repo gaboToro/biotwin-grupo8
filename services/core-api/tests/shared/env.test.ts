@@ -46,6 +46,27 @@ describe('parseEnv', () => {
     expect(config.uploads.allowedMimes).toEqual(['application/pdf', 'image/png']);
   });
 
+  it('lee las credenciales de Gmail y quita los espacios de la contraseña', () => {
+    const smtp = { SMTP_USER: 'biotwin@gmail.com', SMTP_PASSWORD: 'abcd efgh ijkl mnop' };
+    expect(parseEnv({ ...validEnv, ...smtp }).smtp).toEqual({
+      user: 'biotwin@gmail.com',
+      password: 'abcdefghijklmnop',
+    });
+    expect(parseEnv({ ...validEnv, SMTP_USER: '', SMTP_PASSWORD: '' }).smtp).toBeUndefined();
+  });
+
+  it.each([
+    [{ SMTP_USER: 'biotwin@gmail.com' }, 'SMTP_PASSWORD'],
+    [{ SMTP_PASSWORD: 'clave-privada' }, 'SMTP_USER'],
+    [{ SMTP_USER: 'clave-privada', SMTP_PASSWORD: 'x' }, 'SMTP_USER'],
+    [{ SMTP_USER: 'biotwin@gmail.com', SMTP_PASSWORD: '   ' }, 'SMTP_PASSWORD'],
+  ])('no arranca con el correo a medio configurar: %#', (smtp, name) => {
+    const error = captureError(() => parseEnv({ ...validEnv, ...smtp }));
+    expect(error).toBeInstanceOf(ConfigError);
+    expect(error.message).toContain(name);
+    expect(error.message).not.toContain('clave-privada');
+  });
+
   it.each(['JWT_SECRET', 'DATABASE_URL', 'REDIS_URL'])(
     'indica que falta %s, también si está vacía',
     (name) => {
