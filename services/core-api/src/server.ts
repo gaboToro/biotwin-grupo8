@@ -18,15 +18,18 @@ import { UploadExamUseCase } from './modules/exams/application/UploadExamUseCase
 import { AiRagBiomarkerExtractor } from './modules/exams/infrastructure/AiRagBiomarkerExtractor';
 import { createExamsRouter } from './modules/exams/infrastructure/examsRouter';
 import { PostgresExamRepository } from './modules/exams/infrastructure/PostgresExamRepository';
+import { CancelSubscriptionUseCase } from './modules/identity-profile/application/CancelSubscriptionUseCase';
 import { GetProfileUseCase } from './modules/identity-profile/application/GetProfileUseCase';
 import { LoginUseCase } from './modules/identity-profile/application/LoginUseCase';
 import { RegisterPatientUseCase } from './modules/identity-profile/application/RegisterPatientUseCase';
 import { UpdateProfileUseCase } from './modules/identity-profile/application/UpdateProfileUseCase';
+import { UpgradeSubscriptionUseCase } from './modules/identity-profile/application/UpgradeSubscriptionUseCase';
 import { createAuthRouter } from './modules/identity-profile/infrastructure/authRouter';
 import { PostgresBodyMetricsRepository } from './modules/identity-profile/infrastructure/PostgresBodyMetricsRepository';
 import { PostgresPatientRepository } from './modules/identity-profile/infrastructure/PostgresPatientRepository';
 import { createProfileRouter } from './modules/identity-profile/infrastructure/profileRouter';
 import { ScryptPasswordHasher } from './modules/identity-profile/infrastructure/ScryptPasswordHasher';
+import { createSubscriptionRouter } from './modules/identity-profile/infrastructure/subscriptionRouter';
 import { JwtService } from './shared/auth/JwtService';
 import { createRequireAuth } from './shared/auth/requireAuth';
 import {
@@ -84,6 +87,10 @@ function buildApiRouter(config: AppConfig, pool: Pool, redis: RedisClient): Rout
       '/profile': createProfileRouter({
         getProfile: new GetProfileUseCase(identity),
         updateProfile: new UpdateProfileUseCase(identity),
+      }),
+      '/subscription': createSubscriptionRouter({
+        upgradeSubscription: new UpgradeSubscriptionUseCase(identity.patients),
+        cancelSubscription: new CancelSubscriptionUseCase(identity.patients),
       }),
       '/exams': createExamsRouter({
         uploadExam: new UploadExamUseCase({
