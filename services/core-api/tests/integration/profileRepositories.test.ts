@@ -109,6 +109,38 @@ describe('Perfil con PostgreSQL', () => {
     await expect(patients.findById(luis.id)).resolves.toEqual(luis);
   });
 
+  it('guarda el cambio de plan solo del paciente indicado, y editar el perfil no lo altera', async () => {
+    const maria = await addMaria();
+    const luis = await addLuis();
+    const plus = maria.upgradeToPlus();
+    await expect(patients.update(maria, plus)).resolves.toBe(true);
+    await expect(patients.update(plus, plus.upgradeToPlus())).resolves.toBe(true);
+    await patients.update(plus, plus.changeFullName(FullName.create('Ana Castro')));
+    await expect(patients.findById(maria.id)).resolves.toMatchObject({
+      fullName: { value: 'Ana Castro' },
+      planTier: 'PLUS',
+    });
+    await expect(patients.findById(luis.id)).resolves.toEqual(luis);
+
+    await patients.update(plus, plus.downgradeToFree());
+    await expect(patients.findById(maria.id)).resolves.toMatchObject({ planTier: 'FREE' });
+  });
+
+  it('una mejora y una edición simultáneas conservan ambos cambios', async () => {
+    const maria = await addMaria();
+    await Promise.all([
+      patients.update(maria, maria.changeFullName(FullName.create('Ana Castro'))),
+      patients.update(maria, maria.upgradeToPlus()),
+      patients.update(maria, maria.changeEmail(Email.create('ana@salud.ec'))),
+      patients.update(maria, maria.upgradeToPlus()),
+    ]);
+    await expect(patients.findById(maria.id)).resolves.toMatchObject({
+      fullName: { value: 'Ana Castro' },
+      email: { value: 'ana@salud.ec' },
+      planTier: 'PLUS',
+    });
+  });
+
   it('un correo ocupado da su propio error y no guarda nada', async () => {
     const maria = await addMaria();
     await addLuis();
