@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -28,6 +28,10 @@ import { colors, radii, sizes, spacing } from '../../theme';
 import { PlanActivityResponse } from '../../types';
 import { getTodayIsoDate } from '../../utils/bodyMetricsStatus';
 import { computeStepProgress, formatSteps } from '../../utils/stepProgress';
+import { computeUnsyncedSteps } from '../../utils/stepSync';
+
+// Agrupa los envíos del podómetro para no superar el límite de 60 req/min del backend
+const STEP_SYNC_DEBOUNCE_MS = 5_000;
 
 type Props = CompositeScreenProps<
   BottomTabScreenProps<MainTabParamList, 'Plan'>,
@@ -49,6 +53,12 @@ const REWARD_IMAGES: Record<string, number> = {
 export function PlanScreen({ navigation }: Props) {
   const { status: sensorStatus, liveStepsAdded, requestPermission } = usePedometer();
   const [plan, setPlan] = useState<PlanActivityResponse | null>(null);
+  const lastSyncedLiveStepsRef = useRef(0);
+  const planRef = useRef<PlanActivityResponse | null>(null);
+
+  useEffect(() => {
+    planRef.current = plan;
+  }, [plan]);
 
   useEffect(() => {
     let active = true;
@@ -60,23 +70,38 @@ export function PlanScreen({ navigation }: Props) {
     };
   }, []);
 
-  // Solo sincroniza con el backend cuando el podómetro detecta pasos reales nuevos
+  // Agrupa los pasos nuevos y solo envía el delta pendiente para no duplicar ni saturar el API
   useEffect(() => {
-    if (!plan || liveStepsAdded <= 0) return;
-    activityService
-      .syncSteps({
-        date: getTodayIsoDate(),
-        steps: plan.todaySteps + liveStepsAdded,
-        sleepHours: null,
-      })
-      .then((updated) => setPlan(updated))
-      .catch(() => {
-        // Mantiene el progreso visible localmente si no hay conexión
-      });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [liveStepsAdded]);
+    const unsynced = computeUnsyncedSteps(liveStepsAdded, lastSyncedLiveStepsRef.current);
+    if (!planRef.current || unsynced <= 0) return;
 
-  const currentSteps = (plan?.todaySteps ?? 0) + liveStepsAdded;
+    const timer = setTimeout(() => {
+      const currentPlan = planRef.current;
+      if (!currentPlan) return;
+      const targetLiveSteps = liveStepsAdded;
+      const delta = computeUnsyncedSteps(targetLiveSteps, lastSyncedLiveStepsRef.current);
+      if (delta <= 0) return;
+
+      activityService
+        .syncSteps({
+          date: getTodayIsoDate(),
+          steps: currentPlan.todaySteps + delta,
+          sleepHours: null,
+        })
+        .then((updated) => {
+          lastSyncedLiveStepsRef.current = targetLiveSteps;
+          setPlan(updated);
+        })
+        .catch(() => {
+          // Conserva el delta pendiente para reintentar en el próximo lote
+        });
+    }, STEP_SYNC_DEBOUNCE_MS);
+
+    return () => clearTimeout(timer);
+  }, [liveStepsAdded, plan]);
+
+  const unsyncedSteps = computeUnsyncedSteps(liveStepsAdded, lastSyncedLiveStepsRef.current);
+  const currentSteps = (plan?.todaySteps ?? 0) + unsyncedSteps;
   const progress = computeStepProgress(currentSteps, plan?.dailyGoal ?? 8000);
 
   return (
