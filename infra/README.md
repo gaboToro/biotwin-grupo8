@@ -32,6 +32,8 @@ az login
 ./infra/scripts/check-azure-regions.ps1
 ```
 
+> **Nota Azure for Students (UCE):** Las suscripciones estudiantiles suelen restringir el despliegue por política a un subconjunto de regiones (en nuestro caso: `canadacentral`, `westus2`, `brazilsouth`, `spaincentral` y `francecentral`). Por defecto usamos **`canadacentral`** (misma zona horaria UTC-5 que Quito y soporte confirmado de PostgreSQL 16 `Standard_B1ms`, Redis y Container Apps).
+
 ### 3. Configurar variables locales y secretos por entorno (0 secretos en Git)
 
 ```powershell

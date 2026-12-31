@@ -7,7 +7,7 @@
 
 project_name             = "biotwin"
 environment              = "dev"
-location                 = "mexicocentral"
+location                 = "canadacentral"
 min_replicas             = 0 # Cambiar a 2 para la defensa final (Alta Disponibilidad — ADR-05)
 max_replicas             = 3
 postgres_admin_user      = "biotwin_admin"
