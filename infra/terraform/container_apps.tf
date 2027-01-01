@@ -165,6 +165,14 @@ resource "azurerm_container_app" "core_api" {
     value = var.jwt_secret
   }
 
+  dynamic "secret" {
+    for_each = var.smtp_user != "" && var.smtp_password != "" ? [1] : []
+    content {
+      name  = "smtp-password"
+      value = var.smtp_password
+    }
+  }
+
   ingress {
     external_enabled = true
     target_port      = 4000
@@ -240,6 +248,29 @@ resource "azurerm_container_app" "core_api" {
         name  = "AI_RAG_INTERNAL_URL"
         value = "https://${azurerm_container_app.ai_rag_api.ingress[0].fqdn}"
       }
+
+      dynamic "env" {
+        for_each = var.smtp_user != "" && var.smtp_password != "" ? [1] : []
+        content {
+          name  = "SMTP_USER"
+          value = var.smtp_user
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.smtp_user != "" && var.smtp_password != "" ? [1] : []
+        content {
+          name        = "SMTP_PASSWORD"
+          secret_name = "smtp-password"
+        }
+      }
+    }
+  }
+
+  lifecycle {
+    precondition {
+      condition     = (var.smtp_user == "") == (var.smtp_password == "")
+      error_message = "smtp_user y smtp_password deben definirse juntos (o ambos vacíos), igual que en core-api (CORE-09)."
     }
   }
 }
