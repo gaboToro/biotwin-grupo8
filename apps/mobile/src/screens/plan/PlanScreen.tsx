@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -16,6 +16,7 @@ import {
   AppText,
   BrandLogo,
   Button,
+  ErrorStateCard,
   Icon,
   Pill,
   ScreenHeader,
@@ -27,6 +28,7 @@ import { activityService } from '../../services';
 import { colors, radii, sizes, spacing } from '../../theme';
 import { PlanActivityResponse } from '../../types';
 import { getTodayIsoDate } from '../../utils/bodyMetricsStatus';
+import { getFriendlyErrorMessage } from '../../utils/errorMessages';
 import { computeStepProgress, formatSteps } from '../../utils/stepProgress';
 import { computeUnsyncedSteps } from '../../utils/stepSync';
 
@@ -53,6 +55,7 @@ const REWARD_IMAGES: Record<string, number> = {
 export function PlanScreen({ navigation }: Props) {
   const { status: sensorStatus, liveStepsAdded, requestPermission } = usePedometer();
   const [plan, setPlan] = useState<PlanActivityResponse | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const lastSyncedLiveStepsRef = useRef(0);
   const planRef = useRef<PlanActivityResponse | null>(null);
 
@@ -60,15 +63,23 @@ export function PlanScreen({ navigation }: Props) {
     planRef.current = plan;
   }, [plan]);
 
-  useEffect(() => {
+  const loadPlan = useCallback(() => {
     let active = true;
-    activityService.getPlan().then((data) => {
-      if (active) setPlan(data);
-    });
+    setLoadError(null);
+    activityService
+      .getPlan()
+      .then((data) => {
+        if (active) setPlan(data);
+      })
+      .catch((err: unknown) => {
+        if (active) setLoadError(getFriendlyErrorMessage(err));
+      });
     return () => {
       active = false;
     };
   }, []);
+
+  useEffect(() => loadPlan(), [loadPlan]);
 
   // Agrupa los pasos nuevos y solo envía el delta pendiente para no duplicar ni saturar el API
   useEffect(() => {
@@ -119,7 +130,11 @@ export function PlanScreen({ navigation }: Props) {
         />
       </View>
 
-      {!plan ? (
+      {loadError ? (
+        <View style={styles.topPadding}>
+          <ErrorStateCard message={loadError} onRetry={loadPlan} />
+        </View>
+      ) : !plan ? (
         <View style={styles.loader}>
           <ActivityIndicator size="large" color={colors.brand.primary} />
         </View>
