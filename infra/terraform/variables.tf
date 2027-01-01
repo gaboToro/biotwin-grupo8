@@ -100,6 +100,19 @@ variable "gemini_api_key" {
   sensitive   = true
 }
 
+variable "smtp_user" {
+  description = "Correo Gmail opcional para envío de códigos de recompensas desde core-api (CORE-09)."
+  type        = string
+  default     = ""
+}
+
+variable "smtp_password" {
+  description = "Contraseña de aplicación Gmail para core-api (inyectar por TF_VAR_smtp_password; obligatoria si se define smtp_user)."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 variable "enable_template_fallback" {
   description = "ADR-03: mantiene respaldo determinista por plantillas Python en ai-rag-api."
   type        = bool

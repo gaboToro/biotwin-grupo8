@@ -44,6 +44,8 @@ $env:ARM_SUBSCRIPTION_ID            = (az account show --query id -o tsv)
 $env:TF_VAR_postgres_admin_password = "<PASSWORD_SEGURA_POSTGRES>"
 $env:TF_VAR_jwt_secret              = "<SECRETO_JWT_MINIMO_32_CARACTERES>"
 $env:TF_VAR_gemini_api_key          = "" # Opcional (el fallback determinista funciona sin clave)
+$env:TF_VAR_smtp_user               = "" # Opcional: correo Gmail para envío de cupones (CORE-09)
+$env:TF_VAR_smtp_password           = "" # Opcional: contraseña de aplicación Gmail (si se define smtp_user)
 ```
 
 ### 4. Planificar y aplicar infraestructura
