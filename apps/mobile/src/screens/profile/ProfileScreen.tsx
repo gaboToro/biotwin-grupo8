@@ -11,7 +11,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { AppText, BrandLogo, Icon } from '../../components';
+import { AppText, BrandLogo, ErrorStateCard, Icon } from '../../components';
 import { useAuth } from '../../hooks';
 import { RootStackParamList } from '../../navigation/types';
 import { profileService } from '../../services';
@@ -23,6 +23,7 @@ import {
   getMuscleMassStatus,
   getWeightDeltaLabel,
 } from '../../utils/bodyMetricsStatus';
+import { getFriendlyErrorMessage } from '../../utils/errorMessages';
 import { formatSpanishDate } from '../../utils/formatters';
 
 const statusColorMap: Record<HealthStatus, string> = {
@@ -37,18 +38,25 @@ type Props = NativeStackScreenProps<RootStackParamList, 'Profile'>;
 export function ProfileScreen({ navigation }: Props) {
   const { logout } = useAuth();
   const [profile, setProfile] = useState<ProfileResponse | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  useFocusEffect(
-    useCallback(() => {
-      let active = true;
-      profileService.getMe().then((data) => {
+  const loadProfile = useCallback(() => {
+    let active = true;
+    setLoadError(null);
+    profileService
+      .getMe()
+      .then((data) => {
         if (active) setProfile(data);
+      })
+      .catch((err: unknown) => {
+        if (active) setLoadError(getFriendlyErrorMessage(err));
       });
-      return () => {
-        active = false;
-      };
-    }, [])
-  );
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useFocusEffect(loadProfile);
 
   const planLabel = profile?.user.planTier === 'PLUS' ? 'Plan Plus' : 'Plan gratuito';
 
@@ -69,7 +77,11 @@ export function ProfileScreen({ navigation }: Props) {
         <BrandLogo />
       </View>
 
-      {!profile ? (
+      {loadError ? (
+        <View style={styles.errorWrap}>
+          <ErrorStateCard message={loadError} onRetry={loadProfile} />
+        </View>
+      ) : !profile ? (
         <View style={styles.loader}>
           <ActivityIndicator size="large" color={colors.brand.primary} />
         </View>
@@ -246,6 +258,10 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xs,
   },
   loader: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  errorWrap: {
+    paddingHorizontal: spacing.screenHorizontal,
+    paddingTop: spacing.xl,
+  },
   scrollContent: {
     flexGrow: 1,
     gap: spacing.xl,

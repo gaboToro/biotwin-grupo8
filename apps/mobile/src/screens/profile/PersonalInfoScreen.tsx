@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -11,11 +11,12 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { AppText, BrandLogo, Button, Icon, TextField } from '../../components';
+import { AppText, BrandLogo, Button, ErrorStateCard, Icon, TextField } from '../../components';
 import { useAuth } from '../../hooks';
 import { RootStackParamList } from '../../navigation/types';
 import { profileService } from '../../services';
 import { colors, sizes, spacing } from '../../theme';
+import { getFriendlyErrorMessage } from '../../utils/errorMessages';
 import { ProfileFormErrors, validateProfileUpdate } from '../../utils/profileValidation';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'PersonalInfo'>;
@@ -30,20 +31,29 @@ export function PersonalInfoScreen({ navigation }: Props) {
   const [showCurrent, setShowCurrent] = useState(false);
   const [showNew, setShowNew] = useState(false);
   const [errors, setErrors] = useState<ProfileFormErrors>({});
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
+  const loadProfile = useCallback(() => {
     let active = true;
-    profileService.getMe().then((data) => {
-      if (active) {
-        setFullName(data.user.fullName);
-        setEmail(data.user.email);
-      }
-    });
+    setLoadError(null);
+    profileService
+      .getMe()
+      .then((data) => {
+        if (active) {
+          setFullName(data.user.fullName);
+          setEmail(data.user.email);
+        }
+      })
+      .catch((err: unknown) => {
+        if (active) setLoadError(getFriendlyErrorMessage(err));
+      });
     return () => {
       active = false;
     };
   }, []);
+
+  useEffect(() => loadProfile(), [loadProfile]);
 
   const handleSave = async () => {
     const nextErrors = validateProfileUpdate({
@@ -88,8 +98,15 @@ export function PersonalInfoScreen({ navigation }: Props) {
           text: 'Eliminar cuenta',
           style: 'destructive',
           onPress: async () => {
-            await profileService.deleteAccount();
-            await logout();
+            try {
+              await profileService.deleteAccount();
+              await logout();
+            } catch (err) {
+              Alert.alert(
+                'No pudimos eliminar la cuenta',
+                getFriendlyErrorMessage(err)
+              );
+            }
           },
         },
       ]
@@ -127,6 +144,10 @@ export function PersonalInfoScreen({ navigation }: Props) {
                 Actualiza tu nombre, correo y contraseña
               </AppText>
             </View>
+
+            {loadError ? (
+              <ErrorStateCard message={loadError} onRetry={loadProfile} />
+            ) : null}
 
             <TextField
               label="Nombre completo"
