@@ -3,11 +3,12 @@ import { ActivityIndicator, Alert, StyleSheet, View } from 'react-native';
 import { CompositeScreenProps, useFocusEffect } from '@react-navigation/native';
 import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { AppText, Button, ExamFileRow, MainTemplate, Pill } from '../../components';
+import { AppText, Button, ErrorStateCard, ExamFileRow, MainTemplate, Pill } from '../../components';
 import { MainTabParamList, RootStackParamList } from '../../navigation/types';
 import { examsService } from '../../services';
 import { colors, radii, spacing } from '../../theme';
 import { ExamListItem } from '../../types';
+import { getFriendlyErrorMessage } from '../../utils/errorMessages';
 import { formatSpanishDate } from '../../utils/formatters';
 
 type Props = CompositeScreenProps<
@@ -19,24 +20,29 @@ type Props = CompositeScreenProps<
 export function ExamsScreen({ navigation }: Props) {
   const [exams, setExams] = useState<ExamListItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  useFocusEffect(
-    useCallback(() => {
-      let active = true;
-      setLoading(true);
-      examsService
-        .listExams()
-        .then((items) => {
-          if (active) setExams(items);
-        })
-        .finally(() => {
-          if (active) setLoading(false);
-        });
-      return () => {
-        active = false;
-      };
-    }, [])
-  );
+  const loadExams = useCallback(() => {
+    let active = true;
+    setLoading(true);
+    setLoadError(null);
+    examsService
+      .listExams()
+      .then((items) => {
+        if (active) setExams(items);
+      })
+      .catch((err: unknown) => {
+        if (active) setLoadError(getFriendlyErrorMessage(err));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useFocusEffect(loadExams);
 
   const handleConfirmDelete = (exam: ExamListItem) => {
     Alert.alert(
@@ -84,6 +90,8 @@ export function ExamsScreen({ navigation }: Props) {
         <View style={styles.center}>
           <ActivityIndicator color={colors.brand.primary} />
         </View>
+      ) : loadError ? (
+        <ErrorStateCard message={loadError} onRetry={loadExams} />
       ) : exams.length === 0 ? (
         <View style={styles.emptyCard}>
           <AppText variant="bodySemiBold">Aún no has subido exámenes</AppText>
