@@ -1,4 +1,4 @@
-import { weekDatesOf, type WeekDates } from './activityCalendar';
+import { weekDatesOf, type WeekDates } from '../../../shared/time/activityCalendar';
 import type { StepsByDate } from './IActivityRepository';
 
 const DAILY_GOAL = 8_000;

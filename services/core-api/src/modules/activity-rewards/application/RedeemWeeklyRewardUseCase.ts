@@ -1,7 +1,7 @@
 import { AppError } from '../../../shared/errors/AppError';
 import { describeError } from '../../../shared/errors/describeError';
 import { UnauthenticatedError } from '../../../shared/errors/UnauthenticatedError';
-import { todayInEcuador, weekDatesOf } from '../domain/activityCalendar';
+import { todayInEcuador, weekDatesOf } from '../../../shared/time/activityCalendar';
 import { RewardLockedError, RewardNotFoundError } from '../domain/errors';
 import type { IActivityRepository } from '../domain/IActivityRepository';
 import type { IRewardVoucherRepository } from '../domain/IRewardVoucherRepository';

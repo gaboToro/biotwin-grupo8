@@ -1,4 +1,4 @@
-import { addDays, isCalendarDate } from './activityCalendar';
+import { addDays, isCalendarDate } from '../../../shared/time/activityCalendar';
 import { InvalidActivityDateError, InvalidActivityError } from './errors';
 
 // Coinciden con los CHECK de daily_activity_logs; el máximo de pasos, también con ai-rag-api
