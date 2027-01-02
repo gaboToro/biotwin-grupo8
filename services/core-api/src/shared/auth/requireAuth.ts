@@ -14,17 +14,28 @@ interface TokenVerifier {
   verify(token: string): string;
 }
 
-export function createRequireAuth(tokens: TokenVerifier): RequestHandler {
-  return (req, _res, next) => {
+// `accountExists` se consulta en cada solicitud, sin caché: al eliminar la cuenta, su token
+// deja de servir de inmediato en todas las réplicas
+export function createRequireAuth(
+  tokens: TokenVerifier,
+  accountExists: (userId: string) => Promise<boolean>
+): RequestHandler {
+  return async (req, _res, next) => {
     const token = /^Bearer (\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
+    let userId: string;
     try {
       if (!token) {
         throw new Error('Token ausente');
       }
-      req.userId = tokens.verify(token);
+      userId = tokens.verify(token);
     } catch (cause) {
       throw new UnauthenticatedError({ cause });
     }
+    // Fuera del try: un fallo de la base no es un 401, que cerraría la sesión en la app
+    if (!(await accountExists(userId))) {
+      throw new UnauthenticatedError();
+    }
+    req.userId = userId;
     next();
   };
 }

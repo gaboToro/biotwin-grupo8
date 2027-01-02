@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { OptionalRedis } from '../../../shared/cache/OptionalRedis';
+import type { RedisCommands } from '../../../shared/cache/RedisCommands';
 import type { WeeklyStepsCache } from '../application/ports';
 import type { StepsByDate } from '../domain/IActivityRepository';
 
@@ -13,15 +14,6 @@ const cachedWeekSchema = z.object({
   weekStart: z.string(),
   steps: z.record(z.string(), z.number().int().nonnegative()),
 });
-
-interface RedisCommands {
-  get(key: string): Promise<string | null>;
-  set(
-    key: string,
-    value: string,
-    options: { expiration: { type: 'EX'; value: number } }
-  ): Promise<unknown>;
-}
 
 export class RedisWeeklyStepsCache implements WeeklyStepsCache {
   private readonly optional: OptionalRedis;
@@ -57,6 +49,12 @@ export class RedisWeeklyStepsCache implements WeeklyStepsCache {
     } else {
       this.outdated.delete(patientId);
     }
+  }
+
+  // Al eliminar la cuenta: tampoco se conserva su id en memoria
+  async delete(patientId: string): Promise<void> {
+    this.outdated.delete(patientId);
+    await this.optional.attempt(() => this.redis.del(keyOf(patientId)));
   }
 }
 

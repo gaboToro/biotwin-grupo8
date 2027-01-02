@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { createApiRouter } from '../../src/apiRouter';
+import { DeleteAccountUseCase } from '../../src/modules/identity-profile/application/DeleteAccountUseCase';
 import { GetProfileUseCase } from '../../src/modules/identity-profile/application/GetProfileUseCase';
 import { LoginUseCase } from '../../src/modules/identity-profile/application/LoginUseCase';
 import { RegisterPatientUseCase } from '../../src/modules/identity-profile/application/RegisterPatientUseCase';
@@ -28,6 +29,7 @@ async function setup() {
   });
   const patients = new InMemoryPatientRepository();
   const bodyMetrics = new InMemoryBodyMetricsRepository();
+  const clearCaches = jest.fn<Promise<void>, [string]>(async () => undefined);
   const deps = { patients, bodyMetrics, passwordHasher: new FakePasswordHasher(), tokenIssuer };
   const app = buildTestApp({
     apiRouter: createApiRouter({
@@ -39,11 +41,12 @@ async function setup() {
         }),
         login: new LoginUseCase(deps),
       }),
-      requireAuth: createRequireAuth(tokenIssuer),
+      requireAuth: createRequireAuth(tokenIssuer, (id) => patients.exists(id)),
       protectedRouters: {
         '/profile': createProfileRouter({
           getProfile: new GetProfileUseCase(deps),
           updateProfile: new UpdateProfileUseCase(deps),
+          deleteAccount: new DeleteAccountUseCase({ patients, caches: { clear: clearCaches } }),
         }),
       },
     }),
@@ -57,11 +60,14 @@ async function setup() {
   return {
     patients,
     bodyMetrics,
+    clearCaches,
     maria,
     luis,
     get: (auth: string) => request(app).get('/api/profile/me').set('Authorization', auth),
     patch: (auth: string, body: object) =>
       request(app).patch('/api/profile/me').set('Authorization', auth).send(body),
+    remove: (auth: string, body: object = {}) =>
+      request(app).delete('/api/profile/me').set('Authorization', auth).send(body),
     login: (password: string) =>
       request(app).post('/api/auth/login').send({ identifier: registration.email, password }),
     app,
@@ -211,5 +217,52 @@ describe('PATCH /api/profile/me', () => {
       email: 'luis@salud.ec',
       planTier: 'FREE',
     });
+  });
+});
+
+describe('DELETE /api/profile/me', () => {
+  it('elimina solo la cuenta del token, aunque el cuerpo indique otra', async () => {
+    const { remove, get, patients, clearCaches, maria, luis } = await setup();
+    const response = await remove(maria.auth, { id: luis.id, patientId: luis.id });
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ deleted: true });
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(patients.accounts.map(({ id }) => id)).toEqual([luis.id]);
+    expect(clearCaches.mock.calls).toEqual([[maria.id]]);
+    expect((await get(maria.auth)).status).toBe(401);
+    expect((await get(luis.auth)).status).toBe(200);
+  });
+
+  it('exige sesión', async () => {
+    const { app, patients } = await setup();
+    expect((await request(app).delete('/api/profile/me')).status).toBe(401);
+    expect(patients.accounts).toHaveLength(2);
+  });
+
+  it('una segunda solicitud devuelve 401', async () => {
+    const { remove, maria } = await setup();
+    await remove(maria.auth);
+    const response = await remove(maria.auth);
+    expect(response.status).toBe(401);
+    expect(response.body).toEqual(errorBody('UNAUTHENTICATED'));
+  });
+
+  it('si otra solicitud ya la eliminó tras validar el token, devuelve 401', async () => {
+    const { remove, patients, clearCaches, maria } = await setup();
+    patients.delete = async () => false;
+    expect((await remove(maria.auth)).status).toBe(401);
+    expect(clearCaches).not.toHaveBeenCalled();
+  });
+
+  it('si falla la base devuelve el error y no toca la caché', async () => {
+    const logSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { remove, patients, clearCaches, maria } = await setup();
+    patients.delete = () => Promise.reject(new Error(`falló ${registration.email}`));
+    const response = await remove(maria.auth);
+    const logs = JSON.stringify(logSpy.mock.calls);
+    logSpy.mockRestore();
+    expect(response.status).toBe(500);
+    expect(clearCaches).not.toHaveBeenCalled();
+    expect(logs).not.toContain(registration.email);
   });
 });

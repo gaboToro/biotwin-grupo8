@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { OptionalRedis } from '../../../shared/cache/OptionalRedis';
+import type { RedisCommands } from '../../../shared/cache/RedisCommands';
 import type { TwinCache } from '../application/ports';
 import type { TwinZones } from '../domain/bodyZones';
 import type { TwinInput } from '../domain/twinInput';
@@ -15,16 +16,6 @@ const fingerprintOf = (input: TwinInput) =>
   createHash('sha256').update(JSON.stringify(input)).digest('hex');
 
 const cachedTwinSchema = z.object({ fingerprint: z.string(), zones: twinZonesSchema });
-
-interface RedisCommands {
-  get(key: string): Promise<string | null>;
-  set(
-    key: string,
-    value: string,
-    options: { expiration: { type: 'EX'; value: number } }
-  ): Promise<unknown>;
-  del(key: string): Promise<unknown>;
-}
 
 // Un resultado solo sirve para los datos que lo produjeron: si cambian, cambia la huella
 export class RedisTwinCache implements TwinCache {

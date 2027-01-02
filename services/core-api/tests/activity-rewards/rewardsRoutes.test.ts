@@ -57,7 +57,7 @@ function setup(completedDays = 5) {
   const app = buildTestApp({
     apiRouter: createApiRouter({
       authRouter: Router(),
-      requireAuth: createRequireAuth(tokens),
+      requireAuth: createRequireAuth(tokens, async () => true),
       protectedRouters: { '/rewards': createRewardsRouter({ redeemReward }) },
     }),
   });

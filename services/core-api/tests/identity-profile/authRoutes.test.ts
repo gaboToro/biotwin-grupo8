@@ -27,7 +27,7 @@ function setup() {
   });
   const apiRouter = createApiRouter({
     authRouter: createAuthRouter({ registerPatient, login: new LoginUseCase(deps) }),
-    requireAuth: createRequireAuth(tokenIssuer),
+    requireAuth: createRequireAuth(tokenIssuer, async () => true),
     protectedRouters: {},
   });
   return buildTestApp({ apiRouter });

@@ -8,6 +8,9 @@ export interface IPatientRepository {
   // Guarda solo lo que cambió entre ambas versiones; devuelve false si la cuenta ya no existe.
   // Lanza EmailNotAvailableError si el correo nuevo pertenece a otra cuenta
   update(original: PatientAccount, updated: PatientAccount): Promise<boolean>;
+  // Borra la cuenta con todos sus datos, o nada; devuelve false si ya no existía
+  delete(id: string): Promise<boolean>;
+  exists(id: string): Promise<boolean>;
   findById(id: string): Promise<PatientAccount | undefined>;
   findByEmail(email: Email): Promise<PatientAccount | undefined>;
   findByNationalId(nationalId: NationalId): Promise<PatientAccount | undefined>;

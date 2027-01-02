@@ -10,6 +10,7 @@ class FakeRedis {
     this.values.set(key, value);
     return 'OK';
   });
+  readonly del = jest.fn(async (key: string) => Number(this.values.delete(key)));
 }
 
 describe('RedisWeeklyStepsCache', () => {
@@ -52,6 +53,23 @@ describe('RedisWeeklyStepsCache', () => {
   ])('ignora el valor dañado %s', async (value) => {
     redis.values.set('activity:week:p1', value);
     await expect(cache.get('p1', WEEK)).resolves.toBeUndefined();
+  });
+
+  it('borra solo la semana del paciente y olvida que estaba desactualizada', async () => {
+    await cache.set('p1', WEEK, STEPS);
+    await cache.set('p2', WEEK, STEPS);
+    redis.set.mockRejectedValueOnce(new Error('sin conexión'));
+    await cache.set('p1', WEEK, STEPS);
+    await cache.delete('p1');
+    expect([...redis.values.keys()]).toEqual(['activity:week:p2']);
+    redis.get.mockClear();
+    await cache.get('p1', WEEK);
+    expect(redis.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('con Redis caído, borrar no falla', async () => {
+    redis.del.mockRejectedValueOnce(new Error('sin conexión'));
+    await expect(cache.delete('p1')).resolves.toBeUndefined();
   });
 
   it('con Redis caído no falla y avisa una vez por caída', async () => {

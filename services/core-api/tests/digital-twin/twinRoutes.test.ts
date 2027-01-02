@@ -26,6 +26,7 @@ function setup() {
   const redis = new FakeRedis();
   const evaluate = jest.fn<Promise<TwinZones>, [TwinInput]>(async () => allZones());
   const cache = new RedisTwinCache(redis, { timeoutMs: 50 });
+  const exists = jest.fn<Promise<boolean>, [string]>(async () => true);
   const getTwinSummary = new GetTwinSummaryUseCase({
     readings: { findAll: async (patientId) => readings.get(patientId) ?? [] },
     dailySteps: {
@@ -36,12 +37,13 @@ function setup() {
     },
     evaluator: { evaluate },
     cache,
+    accounts: { exists },
     now: () => NOW,
   });
   const app = buildTestApp({
     apiRouter: createApiRouter({
       authRouter: Router(),
-      requireAuth: createRequireAuth(tokens),
+      requireAuth: createRequireAuth(tokens, async () => true),
       protectedRouters: { '/twin': createTwinRouter({ getTwinSummary }) },
     }),
   });
@@ -49,7 +51,7 @@ function setup() {
     request(app)
       .get('/api/twin/summary')
       .set('Authorization', `Bearer ${tokens.issue(patientId)}`);
-  return { app, readings, steps, redis, evaluate, cache, get };
+  return { app, readings, steps, redis, evaluate, cache, exists, get };
 }
 
 describe('GET /api/twin/summary', () => {
@@ -219,6 +221,20 @@ describe('GET /api/twin/summary', () => {
       await cache.delete(ANA);
       expect([...redis.values.keys()]).toEqual([`twin:summary:${LUIS}`]);
     });
+  });
+
+  it.each([
+    ['durante la evaluación', [false]],
+    ['justo mientras se guardaba el resultado', [true, false]],
+  ])('si la cuenta se elimina %s, no deja nada en la caché', async (_name, answers) => {
+    const { readings, redis, exists, get } = setup();
+    readings.set(ANA, [reading('GLUCOSE', 90)]);
+    answers.forEach((answer) => exists.mockResolvedValueOnce(answer));
+    const response = await get();
+    expect(response.status).toBe(401);
+    expect(response.body.code).toBe('UNAUTHENTICATED');
+    expect(redis.values.size).toBe(0);
+    expect(redis.set).toHaveBeenCalledTimes(answers.length - 1);
   });
 
   it('ningún paciente recibe el resultado de otro, tampoco desde la caché', async () => {
