@@ -1,11 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { AppText, BiomarkerScaleRow, MainTemplate, Pill } from '../../components';
+import { AppText, BiomarkerScaleRow, ErrorStateCard, MainTemplate, Pill } from '../../components';
 import { RootStackParamList } from '../../navigation/types';
 import { examsService } from '../../services';
 import { colors, spacing } from '../../theme';
 import { ExamDetail } from '../../types';
+import { getFriendlyErrorMessage } from '../../utils/errorMessages';
 import { formatSpanishDate } from '../../utils/formatters';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ExamDetail'>;
@@ -14,14 +15,19 @@ type Props = NativeStackScreenProps<RootStackParamList, 'ExamDetail'>;
 export function ExamDetailScreen({ route, navigation }: Props) {
   const [exam, setExam] = useState<ExamDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadExam = useCallback(() => {
     let active = true;
     setLoading(true);
+    setLoadError(null);
     examsService
       .getExamById(route.params.examId)
       .then((detail) => {
         if (active) setExam(detail);
+      })
+      .catch((err: unknown) => {
+        if (active) setLoadError(getFriendlyErrorMessage(err));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -30,6 +36,8 @@ export function ExamDetailScreen({ route, navigation }: Props) {
       active = false;
     };
   }, [route.params.examId]);
+
+  useEffect(() => loadExam(), [loadExam]);
 
   const outOfTarget = exam ? exam.biomarkers.filter((b) => !b.inTarget) : [];
   const inTarget = exam ? exam.biomarkers.filter((b) => b.inTarget) : [];
@@ -41,10 +49,15 @@ export function ExamDetailScreen({ route, navigation }: Props) {
       onBackPress={() => navigation.goBack()}
       onProfilePress={() => navigation.navigate('Profile')}
     >
-      {loading || !exam ? (
+      {loading ? (
         <View style={styles.loader}>
           <ActivityIndicator size="large" color={colors.brand.primary} />
         </View>
+      ) : loadError || !exam ? (
+        <ErrorStateCard
+          message={loadError ?? 'No encontramos los detalles de este examen.'}
+          onRetry={loadExam}
+        />
       ) : (
         <View style={styles.body}>
           <View style={styles.metaRow}>

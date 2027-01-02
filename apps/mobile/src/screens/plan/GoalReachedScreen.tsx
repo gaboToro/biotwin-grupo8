@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -13,11 +13,12 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { AppText, Button, Icon, WeekDaysRow } from '../../components';
+import { AppText, Button, ErrorStateCard, Icon, WeekDaysRow } from '../../components';
 import { RootStackParamList } from '../../navigation/types';
 import { activityService, rewardsService } from '../../services';
 import { colors, radii, spacing } from '../../theme';
 import { PlanActivityResponse } from '../../types';
+import { getFriendlyErrorMessage } from '../../utils/errorMessages';
 import { formatSteps } from '../../utils/stepProgress';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'GoalReached'>;
@@ -108,6 +109,7 @@ function CelebrationConfetti() {
 // Pantalla 07 · Meta cumplida con trofeo animado, confeti, vibración y envío por correo
 export function GoalReachedScreen({ navigation }: Props) {
   const [plan, setPlan] = useState<PlanActivityResponse | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string>('rew-andar-10');
   const [sending, setSending] = useState(false);
 
@@ -138,18 +140,26 @@ export function GoalReachedScreen({ navigation }: Props) {
     ]).start();
   }, [metricScale, trophyScale]);
 
-  useEffect(() => {
+  const loadPlan = useCallback(() => {
     let active = true;
-    activityService.getPlan().then((data) => {
-      if (active) {
-        setPlan(data);
-        if (data.rewards[0]) setSelectedId(data.rewards[0].id);
-      }
-    });
+    setLoadError(null);
+    activityService
+      .getPlan()
+      .then((data) => {
+        if (active) {
+          setPlan(data);
+          if (data.rewards[0]) setSelectedId(data.rewards[0].id);
+        }
+      })
+      .catch((err: unknown) => {
+        if (active) setLoadError(getFriendlyErrorMessage(err));
+      });
     return () => {
       active = false;
     };
   }, []);
+
+  useEffect(() => loadPlan(), [loadPlan]);
 
   const handleRedeem = async () => {
     try {
@@ -247,7 +257,11 @@ export function GoalReachedScreen({ navigation }: Props) {
         </View>
       </SafeAreaView>
 
-      {!plan ? (
+      {loadError ? (
+        <View style={styles.body}>
+          <ErrorStateCard message={loadError} onRetry={loadPlan} />
+        </View>
+      ) : !plan ? (
         <View style={styles.loader}>
           <ActivityIndicator size="large" color={colors.brand.primary} />
         </View>

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, View } from 'react-native';
 import { CompositeScreenProps } from '@react-navigation/native';
 import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
@@ -9,6 +9,7 @@ import {
   AppText,
   BodyTwin,
   BrandLogo,
+  Button,
   ScreenHeader,
   ZoneBottomSheet,
 } from '../../components';
@@ -16,6 +17,10 @@ import { MainTabParamList, RootStackParamList } from '../../navigation/types';
 import { twinService } from '../../services';
 import { colors, spacing } from '../../theme';
 import { BodyZoneSummary, DigitalTwinSummaryResponse } from '../../types';
+import {
+  getHealthTwinErrorMessage,
+  resolveHealthTwinViewState,
+} from '../../utils/healthTwinState';
 
 type Props = CompositeScreenProps<
   BottomTabScreenProps<MainTabParamList, 'Salud'>,
@@ -25,17 +30,42 @@ type Props = CompositeScreenProps<
 // Pantalla 03 · Salud (Gemelo Digital interactivo y Bottom Sheet de recomendaciones — Figma V7)
 export function HealthScreen({ navigation }: Props) {
   const [twin, setTwin] = useState<DigitalTwinSummaryResponse | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [selectedZone, setSelectedZone] = useState<BodyZoneSummary | null>(null);
 
-  useEffect(() => {
+  const loadSummary = useCallback(() => {
     let active = true;
-    twinService.getSummary().then((data) => {
-      if (active) setTwin(data);
-    });
+    setError(null);
+    twinService
+      .getSummary()
+      .then((data) => {
+        if (active) {
+          setTwin(data);
+          setSelectedZone(null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setTwin(null);
+          setError(err);
+        }
+      });
     return () => {
       active = false;
     };
   }, []);
+
+  useEffect(() => loadSummary(), [loadSummary]);
+
+  const viewState = resolveHealthTwinViewState(twin, error);
+  const headerSubtitle =
+    viewState === 'ready'
+      ? twin?.clinicSourceLabel ?? ''
+      : viewState === 'empty'
+        ? 'Aún no tienes exámenes registrados'
+        : viewState === 'error'
+          ? 'Resumen temporalmente no disponible'
+          : 'Cargando tus últimos resultados...';
 
   return (
     <SafeAreaView style={styles.root} edges={['top']}>
@@ -48,27 +78,65 @@ export function HealthScreen({ navigation }: Props) {
       <View style={styles.headerWrap}>
         <ScreenHeader
           title="Tu gemelo digital"
-          subtitle={twin?.clinicSourceLabel ?? 'Cargando tus últimos resultados...'}
+          subtitle={headerSubtitle}
           onProfilePress={() => navigation.navigate('Profile')}
         />
       </View>
 
       {/* Silueta anatómica interactiva */}
       <View style={styles.twinArea}>
-        {!twin ? (
+        {viewState === 'loading' ? (
           <View style={styles.loader}>
             <ActivityIndicator size="large" color={colors.brand.primary} />
           </View>
         ) : (
           <BodyTwin
-            zones={twin.zones}
+            zones={viewState === 'ready' && twin ? twin.zones : []}
             selectedZone={selectedZone?.zone ?? null}
             onSelectZone={(zone) => setSelectedZone(zone)}
           />
         )}
 
-        {/* Pie informativo cuando no hay zona seleccionada */}
-        {!selectedZone ? (
+        {/* Pie contextual según estado de datos */}
+        {viewState === 'empty' ? (
+          <View style={styles.stateCard}>
+            <View style={styles.stateText}>
+              <AppText variant="bodySemiBold">Aún no tenemos información</AppText>
+              <AppText variant="caption" tone="secondary">
+                Sube tu primer examen en PDF o foto para ver el estado de tu cuerpo.
+              </AppText>
+            </View>
+            <Button
+              label="Subir examen"
+              icon="cloud-upload-outline"
+              onPress={() => navigation.navigate('UploadExam')}
+            />
+          </View>
+        ) : viewState === 'error' ? (
+          <View style={styles.stateCard}>
+            <View style={styles.stateText}>
+              <AppText variant="bodySemiBold">No pudimos mostrar tus zonas</AppText>
+              <AppText variant="caption" tone="secondary">
+                {getHealthTwinErrorMessage(error)}
+              </AppText>
+            </View>
+            <View style={styles.stateActions}>
+              <View style={styles.actionItem}>
+                <Button
+                  label="Reintentar"
+                  variant="secondary"
+                  onPress={loadSummary}
+                />
+              </View>
+              <View style={styles.actionItem}>
+                <Button
+                  label="Subir examen"
+                  onPress={() => navigation.navigate('UploadExam')}
+                />
+              </View>
+            </View>
+          </View>
+        ) : !selectedZone ? (
           <View style={styles.hintBar}>
             <AppText variant="bodySemiBold">Toca una parte del cuerpo</AppText>
             <AppText variant="caption" tone="secondary">
@@ -124,5 +192,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.screenHorizontal,
     paddingVertical: spacing.md,
     gap: 2,
+  },
+  stateCard: {
+    backgroundColor: colors.surface.background,
+    borderTopWidth: 1,
+    borderTopColor: colors.border.default,
+    paddingHorizontal: spacing.screenHorizontal,
+    paddingVertical: spacing.md,
+    gap: spacing.md,
+  },
+  stateText: {
+    gap: spacing.xs,
+  },
+  stateActions: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  actionItem: {
+    flex: 1,
   },
 });
