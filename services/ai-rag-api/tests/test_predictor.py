@@ -1,10 +1,12 @@
 """Pruebas unitarias de umbrales clínicos DOC-05 y motor predictivo longitudinal (AI-03)."""
 
+from datetime import UTC, datetime
+
 import pytest
 
 from app.core.schemas import BiomarkerInput, EvaluateTwinRequest, HistoryPoint
 from app.predictor.engine import evaluate_biomarker_trends, evaluate_twin_zones
-from app.predictor.thresholds import classify_biomarker
+from app.predictor.thresholds import classify_biomarker, classify_biomarker_direction
 
 
 @pytest.mark.parametrize(
@@ -44,13 +46,14 @@ def test_clinical_thresholds_match_doc05_boundaries(
 
 
 def test_longitudinal_predictor_detects_doc05_rising_glucose_trend() -> None:
-    """Reproduce el ejemplo exacto de DOC-05: 96 -> 103 -> 109 -> 114 mg/dL."""
+    """Reproduce el ejemplo exacto de DOC-05 sin depender del año calendario actual."""
+    current_year = datetime.now(UTC).year
     trends = evaluate_biomarker_trends(
         current_biomarkers=[BiomarkerInput(code="GLUCOSE", value=114)],
         history=[
-            HistoryPoint(year=2023, code="GLUCOSE", value=96),
-            HistoryPoint(year=2024, code="GLUCOSE", value=103),
-            HistoryPoint(year=2025, code="GLUCOSE", value=109),
+            HistoryPoint(year=current_year - 3, code="GLUCOSE", value=96),
+            HistoryPoint(year=current_year - 2, code="GLUCOSE", value=103),
+            HistoryPoint(year=current_year - 1, code="GLUCOSE", value=109),
         ],
     )
     assert len(trends) == 1
@@ -62,16 +65,32 @@ def test_longitudinal_predictor_detects_doc05_rising_glucose_trend() -> None:
     assert glucose.projected_high_risk is False
 
 
+def test_longitudinal_predictor_supports_explicit_reference_year() -> None:
+    """Permite fijar reference_year en pruebas históricas deterministas."""
+    trends = evaluate_biomarker_trends(
+        current_biomarkers=[BiomarkerInput(code="GLUCOSE", value=114)],
+        history=[
+            HistoryPoint(year=2023, code="GLUCOSE", value=96),
+            HistoryPoint(year=2024, code="GLUCOSE", value=103),
+            HistoryPoint(year=2025, code="GLUCOSE", value=109),
+        ],
+        reference_year=2026,
+    )
+    assert trends[0].slope_per_year > 5.0
+    assert trends[0].projected_next_value >= 119.0
+
+
 def test_longitudinal_predictor_flags_critical_projection_crossing_high() -> None:
     """Si la tendencia proyectada cruza >= 126 mg/dL, exige señal de derivación médica."""
+    current_year = datetime.now(UTC).year
     req = EvaluateTwinRequest.model_validate(
         {
             "age": 38,
             "avgDailySteps": 4200,
             "currentBiomarkers": [{"code": "GLUCOSE", "value": 124}],
             "history": [
-                {"year": 2024, "code": "GLUCOSE", "value": 112},
-                {"year": 2025, "code": "GLUCOSE", "value": 118},
+                {"year": current_year - 2, "code": "GLUCOSE", "value": 112},
+                {"year": current_year - 1, "code": "GLUCOSE", "value": 118},
             ],
         }
     )
@@ -84,6 +103,32 @@ def test_longitudinal_predictor_flags_critical_projection_crossing_high() -> Non
     assert metabolism.requires_doctor_signal is True
     assert zones["MUSCLE"].status == "ATTENTION"
     assert zones["MUSCLE"].requires_doctor_signal is False
+
+
+def test_low_critical_biomarkers_report_low_direction() -> None:
+    """Distingue valores críticamente bajos (< 70 glucosa, < 90/60 BP, < 0.5 creatinina)."""
+    assert classify_biomarker_direction("GLUCOSE", 55) == "LOW"
+    assert classify_biomarker_direction("BP", "85/55") == "LOW"
+    assert classify_biomarker_direction("CREATININE", 0.4) == "LOW"
+    assert classify_biomarker_direction("CREATININE", 0.55) == "LOW"
+    assert classify_biomarker_direction("GLUCOSE", 140) == "HIGH"
+
+    req = EvaluateTwinRequest.model_validate(
+        {
+            "age": 29,
+            "avgDailySteps": 7000,
+            "currentBiomarkers": [
+                {"code": "GLUCOSE", "value": 55},
+                {"code": "BP", "value": "85/55"},
+                {"code": "CREATININE", "value": 0.4},
+            ],
+        }
+    )
+    zones = {z.zone: z for z in evaluate_twin_zones(req)}
+    assert zones["METABOLISM"].low_critical_codes == ("GLUCOSE",)
+    assert zones["METABOLISM"].high_critical_codes == ()
+    assert zones["HEART"].low_critical_codes == ("BP",)
+    assert zones["KIDNEYS"].low_critical_codes == ("CREATININE",)
 
 
 def test_evaluate_twin_zones_returns_all_four_zones_for_optimal_profile() -> None:

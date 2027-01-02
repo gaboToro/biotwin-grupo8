@@ -162,3 +162,37 @@ def test_ethical_filter_provides_safe_fallback_habit_when_all_habits_blocked() -
 
     filtered = apply_ethical_clinical_filter(candidate, evaluation)
     assert filtered.habits == [SAFE_FALLBACK_HABIT]
+
+
+def test_ethical_filter_blocks_sugar_reduction_advice_for_low_glucose() -> None:
+    """Para glucosa baja (< 70), el filtro bloquea consejos de reducir azúcares."""
+    evaluation = ZoneEvaluation(
+        zone="METABOLISM",
+        label="Metabolismo",
+        status="HIGH",
+        high_codes=("GLUCOSE",),
+        low_critical_codes=("GLUCOSE",),
+        requires_doctor_signal=True,
+    )
+    candidate = BodyZoneSummary(
+        zone="METABOLISM",
+        label="Metabolismo",
+        status="HIGH",
+        summary="Tu glucosa salió por debajo del rango seguro.",
+        habits=[
+            HabitRecommendation(
+                title="Reduce azúcares añadidos",
+                detail="Cambia las bebidas dulces por agua para bajar tu azúcar.",
+            )
+        ],
+        ethicalAlert=MANDATORY_DOCTOR_ALERT,
+        requiresDoctor=True,
+    )
+
+    filtered = apply_ethical_clinical_filter(candidate, evaluation)
+    assert filtered.requires_doctor is True
+    assert "nivel alto" not in filtered.ethical_alert.lower()
+    assert all(
+        "azúcar" not in h.title.lower() and "azucar" not in h.title.lower()
+        for h in filtered.habits
+    )

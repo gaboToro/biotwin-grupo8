@@ -2,10 +2,10 @@
 
 Microservicio privado interno responsable de:
 
-1. **OCR Foto/PDF (`app/ocr/`):** extracción de los 5 biomarcadores oficiales (`TRIGLYCERIDES`, `HBA1C`, `GLUCOSE`, `BP`, `CREATININE`) en memoria con `pdfplumber`, validación estricta anti-abuso (≤ 5 MB, MIME y *magic bytes*) y soporte opcional de Gemini Vision sin PII.
-2. **Motor Predictivo Longitudinal (`app/predictor/`):** clasificación exacta según umbrales de `DOC-05` y regresión lineal histórica (OLS) para proyectar tendencias de riesgo.
-3. **Recuperación Vectorial RAG (`app/rag/` + `scripts/`):** tabla `clinical_rag_cases` en PostgreSQL 16 + `pgvector` (`embedding vector(384)` + índice HNSW coseno), embeddings ligeros sin PyTorch (`ADR-04`), seed idempotente de **600 casos clínicos sintéticos** y fallback determinista por plantillas (`ENABLE_TEMPLATE_FALLBACK=true`, `ADR-03`).
-4. **Filtro Clínico Ético y Guardia Anti-PII (`app/ethics/`):** cumple estrictamente LOPDP (`ADR-07`) rechazando cualquier dato personal (nombre, correo, cédula), prohibiendo diagnósticos o recetas médicas y forzando `requiresDoctor: true` ante valores o proyecciones críticas.
+1. **OCR Foto/PDF (`app/ocr/`):** extracción de los 5 biomarcadores oficiales (`TRIGLYCERIDES`, `HBA1C`, `GLUCOSE`, `BP`, `CREATININE`) en memoria con `pdfplumber`, validación estricta anti-abuso (≤ 5 MB, MIME, *magic bytes* e integridad de PDF/imagen con HTTP `415` si el archivo está dañado), descarte de rangos de referencia previos o posteriores al resultado, exclusión de pruebas no equivalentes (creatinina en orina, glucosa postprandial/2h) y soporte opcional de Gemini Vision sin PII. Jamás fabrica valores sintéticos para fotos ilegibles (devuelve `[]`).
+2. **Motor Predictivo Longitudinal (`app/predictor/`):** clasificación exacta según umbrales de `DOC-05` distinguiendo valores críticamente bajos vs. altos (`LOW` / `OPTIMAL` / `HIGH`) y regresión lineal histórica (OLS) para proyectar tendencias de riesgo.
+3. **Recuperación Vectorial RAG (`app/rag/` + `scripts/`):** tabla `clinical_rag_cases` en PostgreSQL 16 + `pgvector` (`embedding vector(384)` + índice HNSW coseno), embeddings ligeros sin PyTorch (`ADR-04`), seed idempotente de **600 casos clínicos sintéticos**, recomendaciones direccionales seguras para lecturas por debajo de rango (ej. glucosa < 70 mg/dL o presión < 90/60 mmHg) y fallback determinista por plantillas (`ENABLE_TEMPLATE_FALLBACK=true`, `ADR-03`).
+4. **Filtro Clínico Ético y Guardia Anti-PII (`app/ethics/`):** cumple estrictamente LOPDP (`ADR-07`) rechazando cualquier dato personal (nombre, correo, cédula), prohibiendo diagnósticos, recetas médicas o consejos contraindicados (como reducir azúcares ante hipoglucemia) y forzando `requiresDoctor: true` ante valores o proyecciones fuera de rango seguro.
 
 ---
 
@@ -79,6 +79,8 @@ Verifica conectividad con PostgreSQL/`pgvector` y estado del respaldo por planti
 
 ### 2. `POST /internal/extract-biomarkers`
 * **Entrada:** `multipart/form-data` con campo `file` (`PDF`, `JPG` o `PNG`, máx. `5 MB`).
+* **Errores controlados:** `400` (archivo vacío), `413` (> 5 MB), `415` (MIME no permitido, firma binaria inválida o PDF/imagen dañada). Si una imagen es válida pero ilegible y no hay `GEMINI_API_KEY`, devuelve `200 OK` con `{"biomarkers": []}` (nunca inventa lecturas).
+* **Reglas del parser clínico:** ignora cabeceras con PII, descarta rangos/cotas de referencia (`70 - 99`, `< 5.7`, `< 150`, `< 120/80`) antes o después del resultado y excluye exámenes no equivalentes (creatinina en orina/depuración, glucosa postprandial/2h/aleatoria).
 * **Respuesta `200 OK`:**
   ```json
   {

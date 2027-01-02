@@ -1,6 +1,7 @@
 """Pruebas end-to-end del endpoint POST /internal/evaluate-twin (AI-05 / DOC-09)."""
 
 import json
+from datetime import UTC, datetime
 
 from fastapi.testclient import TestClient
 
@@ -24,6 +25,7 @@ def _make_client() -> TestClient:
 def test_evaluate_twin_returns_doc09_zones_contract_for_maria_castro_scenario() -> None:
     """Evalúa el escenario de referencia de DOC-09 y verifica el contrato JSON exacto."""
     client = _make_client()
+    current_year = datetime.now(UTC).year
     response = client.post(
         "/internal/evaluate-twin",
         json={
@@ -37,8 +39,8 @@ def test_evaluate_twin_returns_doc09_zones_contract_for_maria_castro_scenario() 
                 {"code": "CREATININE", "value": 0.9},
             ],
             "history": [
-                {"year": 2024, "code": "GLUCOSE", "value": 103},
-                {"year": 2025, "code": "GLUCOSE", "value": 109},
+                {"year": current_year - 2, "code": "GLUCOSE", "value": 103},
+                {"year": current_year - 1, "code": "GLUCOSE", "value": 109},
             ],
         },
     )
@@ -146,3 +148,39 @@ def test_evaluate_twin_escalates_critical_values_across_organs() -> None:
         assert zones[critical_zone]["ethicalAlert"] == MANDATORY_DOCTOR_ALERT
     assert zones["MUSCLE"]["status"] == "ATTENTION"
     assert zones["MUSCLE"]["requiresDoctor"] is False
+
+
+def test_evaluate_twin_low_glucose_55_reports_below_range_without_sugar_reduction() -> None:
+    """Glucosa baja (55 mg/dL) exige médico y jamás indica 'rango alto' ni reducir azúcares."""
+    client = _make_client()
+    response = client.post(
+        "/internal/evaluate-twin",
+        json={
+            "age": 29,
+            "avgDailySteps": 7500,
+            "currentBiomarkers": [
+                {"code": "GLUCOSE", "value": 55},
+                {"code": "HBA1C", "value": 5.2},
+                {"code": "TRIGLYCERIDES", "value": 110},
+                {"code": "BP", "value": "116/74"},
+                {"code": "CREATININE", "value": 0.85},
+            ],
+        },
+    )
+
+    assert response.status_code == 200
+    zones = {item["zone"]: item for item in response.json()["zones"]}
+    metabolism = zones["METABOLISM"]
+
+    assert metabolism["status"] == "HIGH"
+    assert metabolism["requiresDoctor"] is True
+    assert metabolism["ethicalAlert"] == MANDATORY_DOCTOR_ALERT
+    assert "rango alto" not in metabolism["summary"].lower()
+    assert "nivel alto" not in metabolism["summary"].lower()
+    assert "nivel alto" not in metabolism["ethicalAlert"].lower()
+    assert "por debajo" in metabolism["summary"].lower()
+    habits_blob = " ".join(
+        f"{h['title']} {h['detail']}".lower() for h in metabolism["habits"]
+    )
+    assert "azúcar" not in habits_blob
+    assert "azucar" not in habits_blob

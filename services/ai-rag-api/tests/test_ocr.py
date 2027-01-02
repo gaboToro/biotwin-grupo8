@@ -126,8 +126,68 @@ def test_extract_biomarkers_rejects_empty_oversized_and_spoofed_files() -> None:
     assert spoofed_res.status_code == 415
 
 
-def test_extract_biomarkers_image_metadata_and_fallback() -> None:
-    """Valida extracción de imagen PNG con texto embebido y respaldo offline controlado."""
+def test_parse_biomarkers_ignores_reference_ranges_before_result() -> None:
+    """No confunde rangos o cotas de referencia previos al resultado real del laboratorio."""
+    text = """
+    Glucosa 70 - 99 114
+    HbA1c < 5.7 6.1
+    Triglicéridos < 150 mg/dL 212 mg/dL
+    Creatinina 0.6 - 1.1 0.9
+    Presión arterial < 120/80 128/84
+    """
+    results = parse_biomarkers_from_text(text)
+    by_code = {item.code: item for item in results}
+
+    assert by_code["GLUCOSE"].value == 114
+    assert by_code["HBA1C"].value == 6.1
+    assert by_code["TRIGLYCERIDES"].value == 212
+    assert by_code["CREATININE"].value == 0.9
+    assert by_code["BP"].value == "128/84"
+
+
+def test_parse_biomarkers_ignores_reference_only_and_non_matching_exams() -> None:
+    """Excluye creatinina en orina, glucosa postprandial y líneas que solo traen referencia."""
+    text = """
+    Creatinina en orina 120
+    Creatinina urinaria: 115 mg/dL
+    Depuración de creatinina: 95 mL/min
+    Glucosa postprandial 145
+    Glucosa 2 horas post carga: 158 mg/dL
+    Glucosa en ayunas: 70 - 99 mg/dL
+    HbA1c < 5.7 %
+    """
+    assert parse_biomarkers_from_text(text) == []
+
+
+def test_parse_biomarkers_keeps_valid_fasting_and_serum_when_other_tests_exist() -> None:
+    """Si el PDF incluye pruebas excluidas y válidas, conserva solo ayunas y creatinina sérica."""
+    text = """
+    Glucosa postprandial: 162 mg/dL
+    Glucosa en ayunas | 70 - 99 | 105 mg/dL
+    Creatinina en orina: 120 mg/dL
+    Creatinina sérica | 0.6 - 1.1 | 0.95 mg/dL
+    """
+    results = parse_biomarkers_from_text(text)
+    by_code = {item.code: item for item in results}
+
+    assert set(by_code.keys()) == {"GLUCOSE", "CREATININE"}
+    assert by_code["GLUCOSE"].value == 105
+    assert by_code["CREATININE"].value == 0.95
+
+
+def test_extract_biomarkers_corrupted_pdf_returns_415() -> None:
+    """Un PDF con firma %PDF- pero estructura dañada responde HTTP 415, nunca 500."""
+    client = TestClient(create_app(Settings(_env_file=None, ENABLE_TEMPLATE_FALLBACK=True)))
+    corrupted_pdf = b"%PDF-1.4\n%%%archivo-danado-sin-xref-ni-trailer%%%"
+    response = client.post(
+        "/internal/extract-biomarkers",
+        files={"file": ("danado.pdf", corrupted_pdf, "application/pdf")},
+    )
+    assert response.status_code == 415
+
+
+def test_extract_biomarkers_image_metadata_and_empty_when_unreadable() -> None:
+    """Extrae imagen PNG con texto embebido y devuelve lista vacía si la foto es ilegible."""
     png_with_text = _build_png(embedded_text="Presion arterial: 122/80 mmHg\nGlucosa: 104 mg/dL")
     client = TestClient(create_app(Settings(_env_file=None, ENABLE_TEMPLATE_FALLBACK=True)))
 
@@ -142,14 +202,12 @@ def test_extract_biomarkers_image_metadata_and_fallback() -> None:
     ]
 
     blank_png = _build_png()
-    fallback_res = client.post(
+    unreadable_res = client.post(
         "/internal/extract-biomarkers",
         files={"file": ("Foto_control_presion.png", blank_png, "image/png")},
     )
-    assert fallback_res.status_code == 200
-    assert fallback_res.json()["biomarkers"] == [
-        {"code": "BP", "value": "120/78", "unit": "mmHg"}
-    ]
+    assert unreadable_res.status_code == 200
+    assert unreadable_res.json()["biomarkers"] == []
 
     no_fallback_client = TestClient(
         create_app(Settings(_env_file=None, ENABLE_TEMPLATE_FALLBACK=False))
