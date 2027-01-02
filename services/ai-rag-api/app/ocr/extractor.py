@@ -12,7 +12,7 @@ from PIL import Image
 from app.core.config import Settings
 from app.core.schemas import BiomarkerCode, ExtractedBiomarker
 from app.ocr.parser import BIOMARKER_ORDER, parse_biomarkers_from_text
-from app.ocr.validator import validate_exam_upload
+from app.ocr.validator import FileValidationError, validate_exam_upload
 
 ALLOWED_CODES: set[str] = set(BIOMARKER_ORDER)
 DEFAULT_UNITS: dict[BiomarkerCode, str] = {
@@ -35,27 +35,39 @@ GEMINI_OCR_PROMPT = (
 def extract_text_from_pdf(content: bytes) -> str:
     """Extrae texto de un PDF directamente desde memoria usando pdfplumber (ADR-03)."""
     pages_text: list[str] = []
-    with pdfplumber.open(io.BytesIO(content)) as pdf:
-        for page in pdf.pages:
-            text = page.extract_text() or ""
-            if text.strip():
-                pages_text.append(text)
+    try:
+        with pdfplumber.open(io.BytesIO(content)) as pdf:
+            for page in pdf.pages:
+                text = page.extract_text() or ""
+                if text.strip():
+                    pages_text.append(text)
+    except Exception as exc:
+        raise FileValidationError(
+            "El archivo PDF está dañado o no se puede leer.",
+            status_code=415,
+        ) from exc
     return "\n".join(pages_text)
 
 
 def extract_text_from_image_metadata(content: bytes) -> str:
     """Lee texto embebido en metadatos PNG/JPEG (ej. comentarios o texto OCR previo)."""
     chunks: list[str] = []
-    with Image.open(io.BytesIO(content)) as img:
-        for key, value in img.info.items():
-            if key.lower() in {"icc_profile", "exif", "photoshop"}:
-                continue
-            if isinstance(value, bytes):
-                decoded = value.decode("utf-8", errors="ignore").strip()
-                if decoded:
-                    chunks.append(decoded)
-            elif isinstance(value, str) and value.strip():
-                chunks.append(value.strip())
+    try:
+        with Image.open(io.BytesIO(content)) as img:
+            for key, value in img.info.items():
+                if key.lower() in {"icc_profile", "exif", "photoshop"}:
+                    continue
+                if isinstance(value, bytes):
+                    decoded = value.decode("utf-8", errors="ignore").strip()
+                    if decoded:
+                        chunks.append(decoded)
+                elif isinstance(value, str) and value.strip():
+                    chunks.append(value.strip())
+    except Exception as exc:
+        raise FileValidationError(
+            "La imagen está dañada o no se puede leer.",
+            status_code=415,
+        ) from exc
     return "\n".join(chunks)
 
 
@@ -139,18 +151,6 @@ def extract_biomarkers_via_gemini(
     return _parse_gemini_biomarkers_json(text)
 
 
-def _offline_image_fallback(filename: str) -> list[ExtractedBiomarker]:
-    """Respaldo determinista sin costo cuando no hay GEMINI_API_KEY en demo local (ADR-03)."""
-    lowered = filename.lower()
-    if any(token in lowered for token in ("presion", "pressure", "bp", "tension")):
-        return [ExtractedBiomarker(code="BP", value="120/78", unit="mmHg")]
-    return [
-        ExtractedBiomarker(code="GLUCOSE", value=108, unit="mg/dL"),
-        ExtractedBiomarker(code="TRIGLYCERIDES", value=165, unit="mg/dL"),
-        ExtractedBiomarker(code="BP", value="118/76", unit="mmHg"),
-    ]
-
-
 def extract_biomarkers_from_upload(
     content: bytes,
     declared_mime: str | None,
@@ -183,8 +183,5 @@ def extract_biomarkers_from_upload(
         except Exception:
             if not settings.enable_template_fallback:
                 raise
-
-    if validated.mime_type in ("image/jpeg", "image/png") and settings.enable_template_fallback:
-        return _offline_image_fallback(validated.filename)
 
     return []

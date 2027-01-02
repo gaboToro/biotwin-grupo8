@@ -65,7 +65,7 @@ def test_core_api_neutral_pdf_upload_matches_biomarker_reading_constraints() -> 
 
 
 def test_core_api_neutral_jpeg_upload_and_rejected_status_codes() -> None:
-    """Valida carga neutra 'exam.jpg' y códigos rechazados [400, 413, 415] de core-api."""
+    """Valida foto ilegible ('exam.jpg' -> []) y códigos rechazados [400, 413, 415] de core-api."""
     client = TestClient(create_app(Settings(_env_file=None, ENABLE_TEMPLATE_FALLBACK=True)))
 
     jpg_buf = io.BytesIO()
@@ -75,7 +75,7 @@ def test_core_api_neutral_jpeg_upload_and_rejected_status_codes() -> None:
         files={"file": ("exam.jpg", jpg_buf.getvalue(), "image/jpeg")},
     )
     assert res_jpg.status_code == 200
-    assert len(res_jpg.json()["biomarkers"]) >= 1
+    assert res_jpg.json()["biomarkers"] == []
 
     res_empty = client.post(
         "/internal/extract-biomarkers",
@@ -88,6 +88,12 @@ def test_core_api_neutral_jpeg_upload_and_rejected_status_codes() -> None:
         files={"file": ("exam.pdf", b"plain-text", "application/pdf")},
     )
     assert res_spoof.status_code == 415
+
+    res_corrupted_pdf = client.post(
+        "/internal/extract-biomarkers",
+        files={"file": ("exam.pdf", b"%PDF-1.4\ncorrupted-binary-body", "application/pdf")},
+    )
+    assert res_corrupted_pdf.status_code == 415
 
 
 def test_glucose_decimal_threshold_parity_with_core_api() -> None:
