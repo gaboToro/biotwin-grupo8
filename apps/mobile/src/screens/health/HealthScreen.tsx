@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, View } from 'react-native';
-import { CompositeScreenProps } from '@react-navigation/native';
+import { CompositeScreenProps, useFocusEffect } from '@react-navigation/native';
 import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -55,7 +55,7 @@ export function HealthScreen({ navigation }: Props) {
     };
   }, []);
 
-  useEffect(() => loadSummary(), [loadSummary]);
+  useFocusEffect(loadSummary);
 
   const viewState = resolveHealthTwinViewState(twin, error);
   const headerSubtitle =

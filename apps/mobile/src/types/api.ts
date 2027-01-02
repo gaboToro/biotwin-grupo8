@@ -133,7 +133,7 @@ export interface BodyZoneSummary {
 }
 
 export interface DigitalTwinSummaryResponse {
-  lastUpdated: string;
+  lastUpdated: string | null;
   clinicSourceLabel: string;
   zones: BodyZoneSummary[];
 }
