@@ -7,7 +7,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
-import { CompositeScreenProps } from '@react-navigation/native';
+import { CompositeScreenProps, useFocusEffect } from '@react-navigation/native';
 import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -58,6 +58,7 @@ export function PlanScreen({ navigation }: Props) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const lastSyncedLiveStepsRef = useRef(0);
   const planRef = useRef<PlanActivityResponse | null>(null);
+  const planDateRef = useRef(getTodayIsoDate());
 
   useEffect(() => {
     planRef.current = plan;
@@ -66,10 +67,17 @@ export function PlanScreen({ navigation }: Props) {
   const loadPlan = useCallback(() => {
     let active = true;
     setLoadError(null);
+    const requestDate = getTodayIsoDate();
     activityService
       .getPlan()
       .then((data) => {
-        if (active) setPlan(data);
+        if (active) {
+          if (planDateRef.current !== requestDate) {
+            lastSyncedLiveStepsRef.current = liveStepsAdded;
+          }
+          planDateRef.current = requestDate;
+          setPlan(data);
+        }
       })
       .catch((err: unknown) => {
         if (active) setLoadError(getFriendlyErrorMessage(err));
@@ -77,9 +85,9 @@ export function PlanScreen({ navigation }: Props) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [liveStepsAdded]);
 
-  useEffect(() => loadPlan(), [loadPlan]);
+  useFocusEffect(loadPlan);
 
   // Agrupa los pasos nuevos y solo envía el delta pendiente para no duplicar ni saturar el API
   useEffect(() => {
@@ -89,13 +97,19 @@ export function PlanScreen({ navigation }: Props) {
     const timer = setTimeout(() => {
       const currentPlan = planRef.current;
       if (!currentPlan) return;
+      const todayDate = getTodayIsoDate();
+      // Si cambió el día mientras la app seguía abierta, recarga el plan antes de sincronizar
+      if (planDateRef.current !== todayDate) {
+        loadPlan();
+        return;
+      }
       const targetLiveSteps = liveStepsAdded;
       const delta = computeUnsyncedSteps(targetLiveSteps, lastSyncedLiveStepsRef.current);
       if (delta <= 0) return;
 
       activityService
         .syncSteps({
-          date: getTodayIsoDate(),
+          date: todayDate,
           steps: currentPlan.todaySteps + delta,
           sleepHours: null,
         })
@@ -109,7 +123,7 @@ export function PlanScreen({ navigation }: Props) {
     }, STEP_SYNC_DEBOUNCE_MS);
 
     return () => clearTimeout(timer);
-  }, [liveStepsAdded, plan]);
+  }, [liveStepsAdded, loadPlan, plan]);
 
   const unsyncedSteps = computeUnsyncedSteps(liveStepsAdded, lastSyncedLiveStepsRef.current);
   const currentSteps = (plan?.todaySteps ?? 0) + unsyncedSteps;
@@ -238,7 +252,17 @@ export function PlanScreen({ navigation }: Props) {
             </View>
 
             <AppText variant="caption" tone="secondary">
-              Cumple un día más y elige uno.
+              {plan.rewardsUnlocked
+                ? '¡Ya desbloqueaste tu recompensa de esta semana!'
+                : (() => {
+                    const daysLeft = Math.max(
+                      0,
+                      plan.requiredDaysForReward - plan.completedDaysThisWeek
+                    );
+                    return daysLeft === 1
+                      ? 'Cumple un día más y elige tu recompensa.'
+                      : `Cumple ${daysLeft} días más y elige tu recompensa.`;
+                  })()}
             </AppText>
 
             <View style={styles.rewardsList}>
@@ -267,12 +291,13 @@ export function PlanScreen({ navigation }: Props) {
               ))}
             </View>
 
-            <Button
-              label="Ver vista de meta cumplida (07)"
-              variant="secondary"
-              style={styles.demoBtn}
-              onPress={() => navigation.navigate('GoalReached')}
-            />
+            {plan.rewardsUnlocked ? (
+              <Button
+                label="Elegir mi recompensa"
+                style={styles.demoBtn}
+                onPress={() => navigation.navigate('GoalReached')}
+              />
+            ) : null}
           </View>
         </ScrollView>
       )}
