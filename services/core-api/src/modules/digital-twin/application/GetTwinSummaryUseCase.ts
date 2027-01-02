@@ -1,8 +1,15 @@
+import { UnauthenticatedError } from '../../../shared/errors/UnauthenticatedError';
 import { addDays, todayInEcuador } from '../../../shared/time/activityCalendar';
 import type { BodyZoneSummary, TwinZones } from '../domain/bodyZones';
 import { buildTwinInput, type TwinInput } from '../domain/twinInput';
 import { selectVisibleZones } from '../domain/visibleZones';
-import type { PatientDailySteps, PatientReadings, TwinCache, TwinEvaluator } from './ports';
+import type {
+  PatientAccounts,
+  PatientDailySteps,
+  PatientReadings,
+  TwinCache,
+  TwinEvaluator,
+} from './ports';
 
 const STEPS_DAYS = 7;
 
@@ -18,6 +25,7 @@ interface Dependencies {
   dailySteps: PatientDailySteps;
   evaluator: TwinEvaluator;
   cache: TwinCache;
+  accounts: PatientAccounts;
   now: () => Date;
 }
 
@@ -57,8 +65,21 @@ export class GetTwinSummaryUseCase {
       return cached;
     }
     const zones = await this.deps.evaluator.evaluate(input);
+    // La evaluación puede tardar: si la cuenta se eliminó mientras tanto, no se guarda nada
+    await this.assertAccountExists(patientId);
     await this.deps.cache.set(patientId, input, zones);
+    // Cubre un borrado ocurrido entre la comprobación y el guardado
+    await this.assertAccountExists(patientId).catch(async (error: unknown) => {
+      await this.deps.cache.delete(patientId);
+      throw error;
+    });
     return zones;
+  }
+
+  private async assertAccountExists(patientId: string): Promise<void> {
+    if (!(await this.deps.accounts.exists(patientId))) {
+      throw new UnauthenticatedError();
+    }
   }
 }
 

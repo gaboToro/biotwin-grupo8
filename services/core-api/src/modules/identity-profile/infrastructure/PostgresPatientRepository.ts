@@ -90,6 +90,17 @@ export class PostgresPatientRepository implements IPatientRepository {
     }
   }
 
+  // Los demás datos se eliminan en la misma sentencia, por ON DELETE CASCADE
+  async delete(id: string): Promise<boolean> {
+    const { rowCount } = await this.pool.query('DELETE FROM patients WHERE id = $1', [id]);
+    return rowCount === 1;
+  }
+
+  async exists(id: string): Promise<boolean> {
+    const { rowCount } = await this.pool.query('SELECT 1 FROM patients WHERE id = $1', [id]);
+    return rowCount === 1;
+  }
+
   findById(id: string): Promise<PatientAccount | undefined> {
     return this.findOne(`${SELECT_PATIENT} WHERE p.id = $1 ${LATEST_CONSENT}`, id);
   }

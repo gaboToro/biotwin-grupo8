@@ -7,3 +7,9 @@ export interface PasswordHasher {
 export interface TokenIssuer {
   issue(userId: string): string;
 }
+
+// Datos temporales que otros módulos guardan del paciente
+export interface PatientCaches {
+  // Nunca falla: la cuenta ya está eliminada
+  clear(patientId: string): Promise<void>;
+}

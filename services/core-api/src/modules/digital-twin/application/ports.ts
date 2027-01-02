@@ -10,6 +10,10 @@ export interface PatientDailySteps {
   find(patientId: string, from: string, to: string): Promise<DailyStepCounts>;
 }
 
+export interface PatientAccounts {
+  exists(patientId: string): Promise<boolean>;
+}
+
 export interface TwinEvaluator {
   // Siempre las 4 zonas. Lanza TWIN_UNAVAILABLE si no hay una respuesta válida
   evaluate(input: TwinInput): Promise<TwinZones>;
