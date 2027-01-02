@@ -1,0 +1,55 @@
+# Pipeline de Integración Continua exclusivo para el Backend Core (services/core-api)
+name: Core API CI
+
+on:
+  pull_request:
+    branches:
+      - qa
+      - main
+    paths:
+      - 'services/core-api/**'
+      - '!services/core-api/**/*.md'
+      - '.github/workflows/ci-core-api.yml'
+  push:
+    branches:
+      - qa
+      - main
+    paths:
+      - 'services/core-api/**'
+      - '!services/core-api/**/*.md'
+      - '.github/workflows/ci-core-api.yml'
+
+jobs:
+  validate-core-api:
+    name: Typecheck, Jest, Build TS y Docker Build (Node 22 LTS)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 22 LTS con caché de npm
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: 'services/core-api/package-lock.json'
+
+      - name: Instalar dependencias exactas (npm ci)
+        working-directory: services/core-api
+        run: npm ci
+
+      - name: Verificar tipos TypeScript (typecheck)
+        working-directory: services/core-api
+        run: npm run typecheck
+
+      - name: Ejecutar suite unitaria Jest
+        working-directory: services/core-api
+        run: npm test
+
+      - name: Compilar bundle de producción (npm run build)
+        working-directory: services/core-api
+        run: npm run build
+
+      - name: Validar construcción de imagen Docker (node:22-alpine)
+        run: docker build -t biotwin-core-api:ci ./services/core-api
