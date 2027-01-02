@@ -39,8 +39,9 @@ services/ai-rag-api/
 │   │   └── synthesizer.py        # Orquestador k-NN + redacción opcional + filtro ético
 │   └── main.py                   # Aplicación FastAPI y GET /health
 ├── scripts/
+│   ├── entrypoint.sh             # Arranque con auto-seed idempotente (AUTO_SEED_RAG) + Uvicorn
 │   ├── init_pgvector.sql         # CREATE EXTENSION IF NOT EXISTS vector;
-│   └── seed_rag_cases.py         # Seed idempotente de 600 perfiles clínicos sintéticos
+│   └── seed_rag_cases.py         # Seed idempotente (600 perfiles) con pg_advisory_xact_lock
 ├── tests/                        # Suite Pytest (config, OCR, predictor, ética, RAG y API)
 ├── Dockerfile                    # Imagen python:3.12-slim sin PyTorch y usuario no-root
 ├── pyproject.toml                # Configuración de Pytest y Ruff
@@ -58,15 +59,31 @@ Desde la raíz del monorepo (`biotwin-grupo8/`):
 # 1. Copiar variables de entorno locales (si aún no existe .env)
 cp .env.example .env
 
-# 2. Levantar PostgreSQL 16 (pgvector), Redis 7 y ai-rag-api
+# 2. Levantar todo el backend: PostgreSQL 16 (pgvector), Redis 7, ai-rag-api y core-api
 docker compose up -d --build
 
-# 3. Poblar la tabla vectorial clinical_rag_cases con 600 casos sintéticos (idempotente)
-docker exec biotwin-ai-rag-api python -m scripts.seed_rag_cases
-
-# 4. Verificar salud del servicio y pgvector
+# 3. Verificar salud de ai-rag-api (el auto-seed de 600 casos corre al arrancar si AUTO_SEED_RAG=true)
 curl http://localhost:8000/health
+
+# (Opcional) Ejecutar el seed manualmente si desactivaste AUTO_SEED_RAG=false
+docker exec biotwin-ai-rag-api python -m scripts.seed_rag_cases
 ```
+
+> **Arranque automático en Docker y Azure (`AUTO_SEED_RAG=true`):** `scripts/entrypoint.sh` ejecuta `python -m scripts.seed_rag_cases --startup` antes de iniciar Uvicorn usando un bloqueo consultivo transaccional (`pg_advisory_xact_lock`) seguro para múltiples réplicas en HA (`ADR-05`). Si ya existen los 600 registros en `clinical_rag_cases`, termina en milisegundos sin recomputar embeddings; si la BD no responde y `ENABLE_TEMPLATE_FALLBACK=true`, arranca en modo respaldo (`ADR-03`).
+
+---
+
+## Variables de Entorno Clave
+
+| Variable | Valor por defecto | Descripción |
+| :--- | :--- | :--- |
+| `AI_RAG_API_PORT` | `8000` | Puerto interno HTTP del servicio FastAPI. |
+| `DATABASE_URL` | `postgresql://...` | Cadena de conexión a PostgreSQL 16 con extensión `pgvector`. |
+| `AUTO_SEED_RAG` | `true` | Ejecuta el sembrado idempotente de 600 casos al arrancar el contenedor. |
+| `ENABLE_TEMPLATE_FALLBACK` | `true` | Activa plantillas clínicas deterministas si falla la BD o Gemini (`ADR-03`). |
+| `EMBEDDING_PROVIDER` | `local` | Motor de embeddings 384d sin PyTorch (`local`, `fastembed` o `gemini`, `ADR-04`). |
+| `GEMINI_API_KEY` | *(vacía)* | Opcional; recibe únicamente biomarcadores numéricos anónimos (0 PII). |
+| `MAX_UPLOAD_SIZE_MB` | `5` | Límite máximo de archivos PDF/JPG/PNG aceptados por OCR (`ADR-07`). |
 
 ---
 
