@@ -2,6 +2,7 @@ import { Router } from 'express';
 import request from 'supertest';
 import { createApiRouter } from '../../src/apiRouter';
 import { CancelSubscriptionUseCase } from '../../src/modules/identity-profile/application/CancelSubscriptionUseCase';
+import { DeleteAccountUseCase } from '../../src/modules/identity-profile/application/DeleteAccountUseCase';
 import { GetProfileUseCase } from '../../src/modules/identity-profile/application/GetProfileUseCase';
 import { UpdateProfileUseCase } from '../../src/modules/identity-profile/application/UpdateProfileUseCase';
 import { UpgradeSubscriptionUseCase } from '../../src/modules/identity-profile/application/UpgradeSubscriptionUseCase';
@@ -62,11 +63,15 @@ async function setup() {
   const app = buildTestApp({
     apiRouter: createApiRouter({
       authRouter: Router(),
-      requireAuth: createRequireAuth(tokens),
+      requireAuth: createRequireAuth(tokens, async () => true),
       protectedRouters: {
         '/profile': createProfileRouter({
           getProfile: new GetProfileUseCase(deps),
           updateProfile: new UpdateProfileUseCase(deps),
+          deleteAccount: new DeleteAccountUseCase({
+            patients,
+            caches: { clear: async () => undefined },
+          }),
         }),
         '/subscription': createSubscriptionRouter({
           upgradeSubscription: new UpgradeSubscriptionUseCase(patients),

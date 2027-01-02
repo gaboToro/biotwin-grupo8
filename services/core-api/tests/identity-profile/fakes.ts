@@ -37,6 +37,15 @@ export class InMemoryPatientRepository implements IPatientRepository {
     return true;
   }
 
+  async exists(id: string): Promise<boolean> {
+    return this.accounts.some((account) => account.id === id);
+  }
+
+  async delete(id: string): Promise<boolean> {
+    const index = this.accounts.findIndex((account) => account.id === id);
+    return index !== -1 && this.accounts.splice(index, 1).length === 1;
+  }
+
   async findById(id: string) {
     return this.accounts.find((account) => account.id === id);
   }

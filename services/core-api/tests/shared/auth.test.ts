@@ -25,12 +25,14 @@ describe('Middleware de autenticación', () => {
   const me = Router().get('/', (req, res) => {
     res.json({ userId: getUserId(req) });
   });
+  const accountExists = jest.fn<Promise<boolean>, [string]>(async () => true);
+  beforeEach(() => accountExists.mockClear());
   const app = buildTestApp({
     apiRouter: createApiRouter({
       authRouter: Router().post('/login', (_req, res) => {
         res.json({ public: true });
       }),
-      requireAuth: createRequireAuth(tokens),
+      requireAuth: createRequireAuth(tokens, accountExists),
       protectedRouters: { '/me': me },
     }),
   });
@@ -41,6 +43,7 @@ describe('Middleware de autenticación', () => {
       .set('Authorization', `Bearer ${tokens.issue(USER_ID)}`);
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ userId: USER_ID });
+    expect(accountExists.mock.calls).toEqual([[USER_ID]]);
   });
 
   const valid = tokens.issue(USER_ID);
@@ -67,6 +70,24 @@ describe('Middleware de autenticación', () => {
     const response = await (authorization ? call.set('Authorization', authorization) : call);
     expect(response.status).toBe(401);
     expect(response.body).toEqual({ code: 'UNAUTHENTICATED', message: expect.any(String) });
+    // Se descarta sin consultar la base
+    expect(accountExists).not.toHaveBeenCalled();
+  });
+
+  it('rechaza un token válido de una cuenta que ya no existe', async () => {
+    accountExists.mockResolvedValueOnce(false);
+    const response = await request(app).get('/api/me').set('Authorization', `Bearer ${valid}`);
+    expect(response.status).toBe(401);
+    expect(response.body).toEqual({ code: 'UNAUTHENTICATED', message: expect.any(String) });
+  });
+
+  it('si falla la base responde 500 y no 401, que cerraría la sesión', async () => {
+    const logSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    accountExists.mockRejectedValueOnce(new Error('sin conexión'));
+    const response = await request(app).get('/api/me').set('Authorization', `Bearer ${valid}`);
+    logSpy.mockRestore();
+    expect(response.status).toBe(500);
+    expect(response.body.code).toBe('INTERNAL_ERROR');
   });
 
   it('deja /auth público y conserva el 404 en rutas inexistentes', async () => {

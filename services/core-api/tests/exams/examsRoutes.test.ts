@@ -44,7 +44,7 @@ function setup() {
   const app = buildTestApp({
     apiRouter: createApiRouter({
       authRouter: Router(),
-      requireAuth: createRequireAuth(tokens),
+      requireAuth: createRequireAuth(tokens, async () => true),
       protectedRouters: {
         '/exams': createExamsRouter({
           uploadExam,
