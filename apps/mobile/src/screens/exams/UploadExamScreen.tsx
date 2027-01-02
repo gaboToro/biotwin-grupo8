@@ -83,22 +83,29 @@ export function UploadExamScreen({ navigation }: Props) {
 
   const handleUploadAll = async () => {
     if (files.length === 0) return;
+    let uploadedCount = 0;
     try {
       setUploading(true);
-      for (const file of files) {
+      const pending = [...files];
+      for (const file of pending) {
         await examsService.uploadExam(file);
+        uploadedCount += 1;
+        // Quita cada archivo apenas termina para evitar duplicados si falla el siguiente
+        setFiles((prev) => prev.filter((item) => item.uri !== file.uri));
       }
-      const uploadedCount = files.length;
-      setFiles([]);
       Alert.alert(
         'Exámenes subidos',
         `Se guardaron ${uploadedCount} documento(s) correctamente.`,
         [{ text: 'Ver mis exámenes', onPress: () => navigation.goBack() }]
       );
     } catch (err) {
+      const partialNote =
+        uploadedCount > 0
+          ? `Se guardaron ${uploadedCount} documento(s). Quedaron pendientes los demás.\n\n`
+          : '';
       Alert.alert(
         'No pudimos subir el archivo',
-        err instanceof Error ? err.message : 'Intenta nuevamente.'
+        `${partialNote}${err instanceof Error ? err.message : 'Intenta nuevamente.'}`
       );
     } finally {
       setUploading(false);
