@@ -268,7 +268,11 @@ export function GoalReachedScreen({ navigation }: Props) {
       ) : (
         <ScrollView contentContainerStyle={styles.body}>
           <View style={styles.section}>
-            <AppText variant="h3">Completaste 5 días esta semana</AppText>
+            <AppText variant="h3">
+              {`Completaste ${plan.completedDaysThisWeek} ${
+                plan.completedDaysThisWeek === 1 ? 'día' : 'días'
+              } esta semana`}
+            </AppText>
             <WeekDaysRow days={plan.weekDays} />
           </View>
 

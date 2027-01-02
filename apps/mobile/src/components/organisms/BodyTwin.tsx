@@ -16,7 +16,7 @@ const bodyTwinImage = require('../../assets/body-twin.png');
 const statusVisual: Record<HealthStatus, { symbol: string; label: string; color: string }> = {
   OPTIMAL: { symbol: '●', label: 'Óptimo', color: colors.status.optimal.text },
   ATTENTION: { symbol: '▲', label: 'Atención', color: colors.status.attention.text },
-  HIGH: { symbol: '◆', label: 'Alto', color: colors.status.high.text },
+  HIGH: { symbol: '◆', label: 'Fuera de rango', color: colors.status.high.text },
 };
 
 // Coordenadas importadas desde src/utils/bodyTwinGeometry.ts (probadas con Jest)

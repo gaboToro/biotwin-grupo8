@@ -8,7 +8,7 @@ import { AppText } from '../atoms';
 const statusMeta = {
   OPTIMAL: { symbol: '●', label: 'Óptimo', color: colors.status.optimal.text },
   ATTENTION: { symbol: '▲', label: 'Atención', color: colors.status.attention.text },
-  HIGH: { symbol: '◆', label: 'Alto', color: colors.status.high.text },
+  HIGH: { symbol: '◆', label: 'Fuera de rango', color: colors.status.high.text },
 } as const;
 
 interface BiomarkerScaleRowProps {

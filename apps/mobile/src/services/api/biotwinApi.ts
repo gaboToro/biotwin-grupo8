@@ -24,6 +24,13 @@ import { API_CONFIG, tokenStorage } from './config';
 const waitMock = () =>
   new Promise<void>((resolve) => setTimeout(resolve, API_CONFIG.mockLatencyMs));
 
+let onUnauthorizedHandler: (() => void) | null = null;
+
+// Permite que AuthProvider cierre sesión automáticamente ante un 401 durante el uso
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  onUnauthorizedHandler = handler;
+}
+
 // Cliente HTTP central: adjunta el token de sesión automáticamente en cada petición real
 async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = await tokenStorage.getToken();
@@ -46,7 +53,12 @@ async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> 
 
   if (!response.ok) {
     const errorBody = await response.text();
-    throw parseApiError(errorBody, response.status);
+    const apiError = parseApiError(errorBody, response.status);
+    if (apiError.status === 401 && token && !path.startsWith('/auth/')) {
+      await tokenStorage.clearToken();
+      onUnauthorizedHandler?.();
+    }
+    throw apiError;
   }
   return (await response.json()) as T;
 }
