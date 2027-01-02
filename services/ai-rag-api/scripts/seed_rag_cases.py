@@ -4,13 +4,18 @@ Uso:
     python -m scripts.seed_rag_cases
 """
 
+import sys
+import time
 from dataclasses import dataclass
 
 from app.core.config import Settings, get_settings
 from app.core.database import get_db_connection
 from app.core.schemas import BodyZoneId, HealthStatus
 from app.rag.embeddings import embed_clinical_text
-from app.rag.schema import ensure_rag_schema
+from app.rag.schema import apply_rag_schema
+
+# Bloqueo consultivo transaccional para evitar carreras entre réplicas en HA (ADR-05)
+_SEED_ADVISORY_LOCK_ID = 84192002
 
 CITATIONS: tuple[str, ...] = (
     "Shamanna et al., 2024 - Scientific Reports (Digital Twin Metabolic Outcomes)",
@@ -283,10 +288,8 @@ def seed_database(
     *,
     total_cases: int = 600,
 ) -> int:
-    """Crea el esquema vectorial y carga los casos sintéticos de forma idempotente."""
+    """Crea el esquema vectorial y carga los casos sintéticos de forma idempotente y segura."""
     cfg = settings or get_settings()
-    ensure_rag_schema(cfg)
-    cases = generate_synthetic_clinical_cases(total_cases=total_cases, settings=cfg)
 
     insert_sql = """
         INSERT INTO clinical_rag_cases (
@@ -302,21 +305,30 @@ def seed_database(
         ON CONFLICT (case_code) DO NOTHING;
     """
 
-    rows = [
-        (
-            case.case_code,
-            case.body_zone,
-            case.risk_level,
-            "[" + ",".join(f"{v:.6f}" for v in case.embedding) + "]",
-            case.plain_explanation,
-            case.habit_recommendation,
-            case.medical_citation,
-        )
-        for case in cases
-    ]
-
     with get_db_connection(cfg, register_pgvector=False) as conn:
         with conn.cursor() as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(%s);", (_SEED_ADVISORY_LOCK_ID,))
+            apply_rag_schema(cur)
+            cur.execute("SELECT COUNT(*) FROM clinical_rag_cases;")
+            row = cur.fetchone()
+            existing = int(row[0]) if row else 0
+            if existing >= total_cases:
+                conn.commit()
+                return existing
+
+            cases = generate_synthetic_clinical_cases(total_cases=total_cases, settings=cfg)
+            rows = [
+                (
+                    case.case_code,
+                    case.body_zone,
+                    case.risk_level,
+                    "[" + ",".join(f"{v:.6f}" for v in case.embedding) + "]",
+                    case.plain_explanation,
+                    case.habit_recommendation,
+                    case.medical_citation,
+                )
+                for case in cases
+            ]
             cur.executemany(insert_sql, rows)
             cur.execute("SELECT COUNT(*) FROM clinical_rag_cases;")
             row = cur.fetchone()
@@ -326,6 +338,55 @@ def seed_database(
     return total_stored
 
 
+def seed_on_startup(
+    settings: Settings | None = None,
+    *,
+    total_cases: int = 600,
+    max_attempts: int = 5,
+    retry_delay_seconds: float = 2.0,
+) -> int | None:
+    """Ejecuta el seed idempotente al arrancar el contenedor con reintentos y respaldo ADR-03."""
+    cfg = settings or get_settings()
+    if not cfg.auto_seed_rag:
+        print("[seed_rag_cases] AUTO_SEED_RAG=false; se omite el sembrado automático al inicio.")
+        return None
+
+    last_error: Exception | None = None
+    for attempt in range(1, max_attempts + 1):
+        try:
+            stored = seed_database(cfg, total_cases=total_cases)
+            print(
+                f"[seed_rag_cases] clinical_rag_cases listo con {stored} "
+                "perfiles clínicos sintéticos."
+            )
+            return stored
+        except Exception as exc:
+            last_error = exc
+            print(
+                f"[seed_rag_cases] Base de datos no disponible al iniciar "
+                f"(intento {attempt}/{max_attempts}: {type(exc).__name__})."
+            )
+            if attempt < max_attempts:
+                time.sleep(retry_delay_seconds)
+
+    if cfg.enable_template_fallback:
+        print(
+            "[seed_rag_cases] Continuando en modo fallback determinista (ADR-03) "
+            "porque ENABLE_TEMPLATE_FALLBACK=true."
+        )
+        return None
+
+    if last_error is not None:
+        raise last_error
+    return None
+
+
 if __name__ == "__main__":
-    stored = seed_database()
-    print(f"[seed_rag_cases] clinical_rag_cases listo con {stored} perfiles clínicos sintéticos.")
+    if "--startup" in sys.argv:
+        seed_on_startup()
+    else:
+        stored = seed_database()
+        print(
+            f"[seed_rag_cases] clinical_rag_cases listo con {stored} "
+            "perfiles clínicos sintéticos."
+        )
