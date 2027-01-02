@@ -21,6 +21,10 @@ import {
   DisabledRewardMailer,
   SmtpRewardMailer,
 } from './modules/activity-rewards/infrastructure/SmtpRewardMailer';
+import { GetTwinSummaryUseCase } from './modules/digital-twin/application/GetTwinSummaryUseCase';
+import { AiRagTwinEvaluator } from './modules/digital-twin/infrastructure/AiRagTwinEvaluator';
+import { RedisTwinCache } from './modules/digital-twin/infrastructure/RedisTwinCache';
+import { createTwinRouter } from './modules/digital-twin/infrastructure/twinRouter';
 import { DeleteExamUseCase } from './modules/exams/application/DeleteExamUseCase';
 import { GetExamUseCase } from './modules/exams/application/GetExamUseCase';
 import { ListExamsUseCase } from './modules/exams/application/ListExamsUseCase';
@@ -58,6 +62,8 @@ import { createShutdown } from './shared/lifecycle/shutdown';
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 // Holgura sobre los 15 s que ai-rag-api espera a Gemini
 const AI_RAG_TIMEOUT_MS = 25_000;
+// Gemini puede tardar unos 10 s en cada una de las 4 zonas
+const AI_TWIN_TIMEOUT_MS = 45_000;
 // Más allá de esto, PostgreSQL responde antes que la caché
 const CACHE_TIMEOUT_MS = 250;
 const EMAIL_TIMEOUT_MS = 15_000;
@@ -84,12 +90,25 @@ function buildApiRouter(config: AppConfig, pool: Pool, redis: RedisClient): Rout
     tokenIssuer: tokens,
   };
   const exams = new PostgresExamRepository(pool);
-  // CORE-10 se suscribirá para invalidar la caché del gemelo digital
   const events = new InMemoryEventPublisher<ExamUploadedAndParsedEvent>();
   const activity = {
     activities: new PostgresActivityRepository(pool),
     cache: new RedisWeeklyStepsCache(redis, { timeoutMs: CACHE_TIMEOUT_MS }),
     now: () => new Date(),
+  };
+  const twinCache = new RedisTwinCache(redis, { timeoutMs: CACHE_TIMEOUT_MS });
+  // Solo libera espacio: un resultado de otros datos nunca se usa, aunque siga guardado
+  events.subscribe('ExamUploadedAndParsed', ({ patientId }) => twinCache.delete(patientId));
+  // digital-twin no importa los otros módulos: las lecturas y los pasos se consultan desde aquí
+  const twinReadings = {
+    findAll: async (patientId: string) =>
+      (await exams.findAllByPatient(patientId)).flatMap(({ readings, uploadedAt }) =>
+        readings.map(({ code, value, unit }) => ({ code, value, unit, measuredAt: uploadedAt }))
+      ),
+  };
+  const twinSteps = {
+    find: (patientId: string, from: string, to: string) =>
+      activity.activities.findSteps(patientId, from, to),
   };
   // activity-rewards no importa identity-profile: el plan y el correo se consultan desde aquí
   const recipients = {
@@ -135,6 +154,18 @@ function buildApiRouter(config: AppConfig, pool: Pool, redis: RedisClient): Rout
         getExam: new GetExamUseCase(exams),
         deleteExam: new DeleteExamUseCase(exams),
         maxUploadSizeMb: config.uploads.maxSizeMb,
+      }),
+      '/twin': createTwinRouter({
+        getTwinSummary: new GetTwinSummaryUseCase({
+          readings: twinReadings,
+          dailySteps: twinSteps,
+          evaluator: new AiRagTwinEvaluator({
+            baseUrl: config.aiRagInternalUrl,
+            timeoutMs: AI_TWIN_TIMEOUT_MS,
+          }),
+          cache: twinCache,
+          now: () => new Date(),
+        }),
       }),
       '/activity': createActivityRouter({
         getPlan: new GetPlanUseCase(activity),
