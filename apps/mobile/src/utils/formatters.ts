@@ -13,11 +13,21 @@ export function formatFileSize(bytes: number): string {
 }
 
 export function formatSpanishDate(isoDate: string): string {
+  // Evita desfase por UTC en fechas puras YYYY-MM-DD (ej. measuredAt)
+  const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (dateOnlyMatch) {
+    const year = Number(dateOnlyMatch[1]);
+    const monthIndex = Number(dateOnlyMatch[2]) - 1;
+    const day = Number(dateOnlyMatch[3]);
+    const month = MONTHS_ES[monthIndex] ?? '';
+    return `${day} ${month} ${year}`;
+  }
+
   const date = new Date(isoDate);
   if (Number.isNaN(date.getTime())) return isoDate;
-  const day = date.getUTCDate();
-  const month = MONTHS_ES[date.getUTCMonth()] ?? '';
-  const year = date.getUTCFullYear();
+  const day = date.getDate();
+  const month = MONTHS_ES[date.getMonth()] ?? '';
+  const year = date.getFullYear();
   return `${day} ${month} ${year}`;
 }
 

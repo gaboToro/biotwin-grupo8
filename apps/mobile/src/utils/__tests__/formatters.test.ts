@@ -13,6 +13,15 @@ describe('formatSpanishDate', () => {
   it('convierte una fecha ISO a formato legible en español', () => {
     expect(formatSpanishDate('2026-11-14T10:30:00Z')).toBe('14 nov 2026');
   });
+
+  it('mantiene el día exacto en fechas puras YYYY-MM-DD sin desfase UTC', () => {
+    expect(formatSpanishDate('2027-01-01')).toBe('1 ene 2027');
+  });
+
+  it('usa la fecha local para timestamps con zona horaria', () => {
+    const localNight = new Date(2027, 0, 1, 21, 14, 0);
+    expect(formatSpanishDate(localNight.toISOString())).toBe('1 ene 2027');
+  });
 });
 
 describe('clampPercentage', () => {
