@@ -32,12 +32,17 @@ CREATE_RAG_INDEXES_SQL = (
 )
 
 
+def apply_rag_schema(cur: object) -> None:
+    """Ejecuta el DDL idempotente de pgvector y clinical_rag_cases sobre un cursor abierto."""
+    cur.execute(CREATE_EXTENSION_SQL)  # type: ignore[attr-defined]
+    cur.execute(CREATE_CLINICAL_RAG_CASES_TABLE_SQL)  # type: ignore[attr-defined]
+    for idx_sql in CREATE_RAG_INDEXES_SQL:
+        cur.execute(idx_sql)  # type: ignore[attr-defined]
+
+
 def ensure_rag_schema(settings: Settings | None = None) -> None:
     """Crea la extensión pgvector, la tabla clinical_rag_cases y sus índices vectoriales."""
     with get_db_connection(settings, register_pgvector=False) as conn:
         with conn.cursor() as cur:
-            cur.execute(CREATE_EXTENSION_SQL)
-            cur.execute(CREATE_CLINICAL_RAG_CASES_TABLE_SQL)
-            for idx_sql in CREATE_RAG_INDEXES_SQL:
-                cur.execute(idx_sql)
+            apply_rag_schema(cur)
         conn.commit()

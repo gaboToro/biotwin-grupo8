@@ -12,7 +12,11 @@ from app.predictor.engine import ZoneEvaluation
 from app.rag.embeddings import build_zone_query_text, embed_clinical_text
 from app.rag.repository import PgVectorRagRepository, RagCaseMatch
 from app.rag.synthesizer import synthesize_zone_summary
-from scripts.seed_rag_cases import generate_synthetic_clinical_cases, seed_database
+from scripts.seed_rag_cases import (
+    generate_synthetic_clinical_cases,
+    seed_database,
+    seed_on_startup,
+)
 
 
 def _cosine(a: list[float], b: list[float]) -> float:
@@ -140,6 +144,34 @@ def test_synthesizer_low_glucose_bypasses_high_range_rag_cases() -> None:
         "azúcar" not in h.title.lower() and "azucar" not in h.title.lower()
         for h in result.habits
     )
+
+
+def test_seed_on_startup_respects_auto_seed_flag_and_template_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Si AUTO_SEED_RAG=false omite seed; si BD cae y hay fallback, arranca sin abortar."""
+    disabled_settings = Settings(_env_file=None, AUTO_SEED_RAG=False)
+    assert seed_on_startup(disabled_settings, max_attempts=1, retry_delay_seconds=0) is None
+
+    def _boom(*args, **kwargs):
+        raise ConnectionError("PostgreSQL sin conexión")
+
+    monkeypatch.setattr("scripts.seed_rag_cases.seed_database", _boom)
+
+    fallback_settings = Settings(
+        _env_file=None,
+        AUTO_SEED_RAG=True,
+        ENABLE_TEMPLATE_FALLBACK=True,
+    )
+    assert seed_on_startup(fallback_settings, max_attempts=2, retry_delay_seconds=0) is None
+
+    strict_settings = Settings(
+        _env_file=None,
+        AUTO_SEED_RAG=True,
+        ENABLE_TEMPLATE_FALLBACK=False,
+    )
+    with pytest.raises(ConnectionError):
+        seed_on_startup(strict_settings, max_attempts=1, retry_delay_seconds=0)
 
 
 @pytest.mark.skipif(

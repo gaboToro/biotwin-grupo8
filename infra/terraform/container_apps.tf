@@ -111,6 +111,11 @@ resource "azurerm_container_app" "ai_rag_api" {
       }
 
       env {
+        name  = "AUTO_SEED_RAG"
+        value = "true"
+      }
+
+      env {
         name  = "EMBEDDING_PROVIDER"
         value = "local"
       }
@@ -247,6 +252,11 @@ resource "azurerm_container_app" "core_api" {
       env {
         name  = "AI_RAG_INTERNAL_URL"
         value = "https://${azurerm_container_app.ai_rag_api.ingress[0].fqdn}"
+      }
+
+      env {
+        name  = "AUTO_MIGRATE"
+        value = "true"
       }
 
       dynamic "env" {

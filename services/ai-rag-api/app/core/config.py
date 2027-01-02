@@ -55,6 +55,7 @@ class Settings(BaseSettings):
     # Doble motor RAG + LLM externo opcional con 0 PII (ADR-03 / ADR-04)
     gemini_api_key: SecretStr | None = Field(default=None, alias="GEMINI_API_KEY")
     enable_template_fallback: bool = Field(default=True, alias="ENABLE_TEMPLATE_FALLBACK")
+    auto_seed_rag: bool = Field(default=True, alias="AUTO_SEED_RAG")
     embedding_provider: Literal["local", "fastembed", "gemini"] = Field(
         default="local", alias="EMBEDDING_PROVIDER"
     )

@@ -1,9 +1,9 @@
 # ==============================================================================
 # BioTwin — Entorno Local Aislado (ADR-06)
-# Levanta PostgreSQL 16 (pgvector), Redis 7 y el microservicio privado ai-rag-api
+# Levanta PostgreSQL 16 (pgvector), Redis 7, ai-rag-api (auto-seed) y core-api (auto-migrate)
 # Uso:
-#   docker compose up -d postgres redis        # Solo BD y caché (para core-api local)
-#   docker compose up -d --build               # Todo el stack local + ai-rag-api
+#   docker compose up -d postgres redis        # Solo BD y caché (para desarrollo en host)
+#   docker compose up -d --build               # Stack completo de backend (4 servicios)
 #   docker compose down
 # ==============================================================================
 
@@ -63,11 +63,50 @@ services:
       ALLOWED_UPLOAD_MIMES: ${ALLOWED_UPLOAD_MIMES:-application/pdf,image/jpeg,image/png}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       ENABLE_TEMPLATE_FALLBACK: ${ENABLE_TEMPLATE_FALLBACK:-true}
+      AUTO_SEED_RAG: ${AUTO_SEED_RAG:-true}
       EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-local}
     ports:
       - "${AI_RAG_API_PORT:-8000}:8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - biotwin-net
+
+  core-api:
+    build:
+      context: ./services/core-api
+      dockerfile: Dockerfile
+    container_name: biotwin-core-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      ai-rag-api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      CORE_API_PORT: 4000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-biotwin_user}:${POSTGRES_PASSWORD:-biotwin_local_password}@postgres:5432/${POSTGRES_DB:-biotwin_db}
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-biotwin_local_dev_jwt_secret_minimum_32_chars}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      MAX_UPLOAD_SIZE_MB: ${MAX_UPLOAD_SIZE_MB:-5}
+      ALLOWED_UPLOAD_MIMES: ${ALLOWED_UPLOAD_MIMES:-application/pdf,image/jpeg,image/png}
+      RATE_LIMIT_WINDOW_MS: ${RATE_LIMIT_WINDOW_MS:-60000}
+      RATE_LIMIT_MAX_REQUESTS: ${RATE_LIMIT_MAX_REQUESTS:-60}
+      AI_RAG_INTERNAL_URL: http://ai-rag-api:8000
+      AUTO_MIGRATE: ${AUTO_MIGRATE:-true}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    ports:
+      - "${CORE_API_PORT:-4000}:4000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 10s
       timeout: 5s
       retries: 5
