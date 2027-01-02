@@ -103,6 +103,45 @@ def test_synthesizer_uses_knn_matches_and_falls_back_when_db_unavailable() -> No
     assert len(summary_from_fallback.habits) >= 1
 
 
+def test_synthesizer_low_glucose_bypasses_high_range_rag_cases() -> None:
+    """Incluso con RAG activo, glucosa baja (< 70) no usa textos de rango alto ni reduce azúcar."""
+    settings = Settings(_env_file=None, ENABLE_TEMPLATE_FALLBACK=True)
+    evaluation = ZoneEvaluation(
+        zone="METABOLISM",
+        label="Metabolismo",
+        status="HIGH",
+        high_codes=("GLUCOSE",),
+        low_critical_codes=("GLUCOSE",),
+        avg_daily_steps=7500,
+        requires_doctor_signal=True,
+    )
+
+    class _HighRangeRepo:
+        def search_similar_cases(self, query_vector, body_zone, *, risk_level=None, limit=3):
+            return [
+                RagCaseMatch(
+                    id=1,
+                    case_code="BT-MET-HIG-0001",
+                    body_zone="METABOLISM",
+                    risk_level="HIGH",
+                    plain_explanation="Tu glucosa está en rango alto.",
+                    habit_recommendation="Reduce azúcares añadidos | Evita bebidas dulces.",
+                    medical_citation="Shamanna et al., 2024",
+                    similarity=0.99,
+                )
+            ]
+
+    result = synthesize_zone_summary(evaluation, settings, repository=_HighRangeRepo())
+    assert result.status == "HIGH"
+    assert result.requires_doctor is True
+    assert "por debajo" in result.summary.lower()
+    assert "rango alto" not in result.summary.lower()
+    assert all(
+        "azúcar" not in h.title.lower() and "azucar" not in h.title.lower()
+        for h in result.habits
+    )
+
+
 @pytest.mark.skipif(
     os.getenv("BIOTWIN_RUN_PGVECTOR_TESTS") != "1",
     reason="Integración pgvector activa solo cuando BIOTWIN_RUN_PGVECTOR_TESTS=1",

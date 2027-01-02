@@ -19,7 +19,9 @@ from app.predictor.thresholds import (
     HIGH_UPPER_THRESHOLDS,
     ZONE_LABELS,
     ZONE_ORDER,
+    BiomarkerDirection,
     classify_biomarker,
+    classify_biomarker_direction,
     to_numeric_value,
     worst_status,
 )
@@ -48,6 +50,7 @@ class BiomarkerTrend:
     projected_next_value: float
     direction: TrendDirection
     projected_high_risk: bool
+    value_direction: BiomarkerDirection = "OPTIMAL"
 
 
 @dataclass(frozen=True)
@@ -59,7 +62,10 @@ class ZoneEvaluation:
     status: HealthStatus
     trends: tuple[BiomarkerTrend, ...] = field(default_factory=tuple)
     high_codes: tuple[BiomarkerCode, ...] = field(default_factory=tuple)
+    high_critical_codes: tuple[BiomarkerCode, ...] = field(default_factory=tuple)
+    low_critical_codes: tuple[BiomarkerCode, ...] = field(default_factory=tuple)
     attention_codes: tuple[BiomarkerCode, ...] = field(default_factory=tuple)
+    low_attention_codes: tuple[BiomarkerCode, ...] = field(default_factory=tuple)
     rising_codes: tuple[BiomarkerCode, ...] = field(default_factory=tuple)
     projected_high_codes: tuple[BiomarkerCode, ...] = field(default_factory=tuple)
     avg_daily_steps: int = 0
@@ -80,9 +86,11 @@ def _compute_linear_trend(
     code: BiomarkerCode,
     current_numeric: float,
     history_points: list[HistoryPoint],
+    *,
+    reference_year: int | None = None,
 ) -> tuple[float, float, TrendDirection, bool]:
     """Calcula pendiente anual (OLS) y proyección al próximo periodo anual."""
-    current_year = datetime.now(UTC).year
+    current_year = reference_year if reference_year is not None else datetime.now(UTC).year
     series: list[tuple[int, float]] = []
     for idx, pt in enumerate(history_points):
         yr = _extract_year(pt, current_year - (len(history_points) - idx))
@@ -129,6 +137,8 @@ def _compute_linear_trend(
 def evaluate_biomarker_trends(
     current_biomarkers: list[BiomarkerInput],
     history: list[HistoryPoint],
+    *,
+    reference_year: int | None = None,
 ) -> list[BiomarkerTrend]:
     """Evalúa cada biomarcador actual junto a su historial longitudinal."""
     history_by_code: dict[BiomarkerCode, list[HistoryPoint]] = {}
@@ -139,10 +149,12 @@ def evaluate_biomarker_trends(
     for item in current_biomarkers:
         numeric = to_numeric_value(item.code, item.value)
         status = classify_biomarker(item.code, item.value)
+        value_direction = classify_biomarker_direction(item.code, item.value)
         slope, projected, direction, projected_high = _compute_linear_trend(
             item.code,
             numeric,
             history_by_code.get(item.code, []),
+            reference_year=reference_year,
         )
         trends.append(
             BiomarkerTrend(
@@ -154,14 +166,23 @@ def evaluate_biomarker_trends(
                 projected_next_value=projected,
                 direction=direction,
                 projected_high_risk=projected_high,
+                value_direction=value_direction,
             )
         )
     return trends
 
 
-def evaluate_twin_zones(request: EvaluateTwinRequest) -> list[ZoneEvaluation]:
+def evaluate_twin_zones(
+    request: EvaluateTwinRequest,
+    *,
+    reference_year: int | None = None,
+) -> list[ZoneEvaluation]:
     """Consolida la evaluación predictiva de las 4 zonas del Gemelo Digital (DOC-05 / DOC-09)."""
-    all_trends = evaluate_biomarker_trends(request.current_biomarkers, request.history)
+    all_trends = evaluate_biomarker_trends(
+        request.current_biomarkers,
+        request.history,
+        reference_year=reference_year,
+    )
     trends_by_zone: dict[BodyZoneId, list[BiomarkerTrend]] = {z: [] for z in ZONE_ORDER}
 
     for trend in all_trends:
@@ -189,7 +210,16 @@ def evaluate_twin_zones(request: EvaluateTwinRequest) -> list[ZoneEvaluation]:
             continue
 
         high_codes = tuple(t.code for t in zone_trends if t.status == "HIGH")
+        high_critical_codes = tuple(
+            t.code for t in zone_trends if t.status == "HIGH" and t.value_direction == "HIGH"
+        )
+        low_critical_codes = tuple(
+            t.code for t in zone_trends if t.status == "HIGH" and t.value_direction == "LOW"
+        )
         attention_codes = tuple(t.code for t in zone_trends if t.status == "ATTENTION")
+        low_attention_codes = tuple(
+            t.code for t in zone_trends if t.status == "ATTENTION" and t.value_direction == "LOW"
+        )
         rising_codes = tuple(t.code for t in zone_trends if t.direction == "RISING")
         projected_high_codes = tuple(t.code for t in zone_trends if t.projected_high_risk)
 
@@ -207,7 +237,10 @@ def evaluate_twin_zones(request: EvaluateTwinRequest) -> list[ZoneEvaluation]:
                 status=base_status,
                 trends=tuple(zone_trends),
                 high_codes=high_codes,
+                high_critical_codes=high_critical_codes,
+                low_critical_codes=low_critical_codes,
                 attention_codes=attention_codes,
+                low_attention_codes=low_attention_codes,
                 rising_codes=rising_codes,
                 projected_high_codes=projected_high_codes,
                 avg_daily_steps=request.avg_daily_steps,

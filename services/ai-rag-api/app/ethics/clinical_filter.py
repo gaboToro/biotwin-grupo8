@@ -30,14 +30,25 @@ _FORBIDDEN_MEDICATION_PATTERNS: tuple[re.Pattern[str], ...] = (
 )
 
 MANDATORY_DOCTOR_ALERT = (
-    "Alerta clínica: se detectaron valores o tendencias en nivel alto. "
+    "Alerta clínica: se detectaron valores o tendencias fuera de rango seguro. "
     "Agenda una cita con un médico profesional para evaluación. "
     "BioTwin es preventivo y no reemplaza consulta médica ni receta medicamentos."
 )
 
 ATTENTION_ETHICAL_ALERT = (
     "Riesgo preventivo leve. BioTwin no diagnostica ni receta medicamentos; "
-    "si algún valor sube a alerta, agenda cita médica."
+    "si algún valor sale de rango seguro, agenda cita médica."
+)
+
+_LOW_GLUCOSE_UNSAFE_HABIT_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\breduc\w*\s+azucar"),
+    re.compile(r"\bbajar\s+(?:tu\s+)?azucar"),
+    re.compile(r"\bbebidas\s+dulces\b"),
+)
+
+SAFE_LOW_GLUCOSE_HABIT = HabitRecommendation(
+    title="Agenda control médico prioritario",
+    detail="Comparte este resultado de glucosa baja con un médico para evaluación segura.",
 )
 
 OPTIMAL_ETHICAL_ALERT = (
@@ -78,17 +89,27 @@ def sanitize_clinical_text(text: str, fallback: str) -> str:
     return cleaned
 
 
+def _is_unsafe_for_low_glucose(text: str) -> bool:
+    normalized = _normalize_text(text)
+    return any(pattern.search(normalized) for pattern in _LOW_GLUCOSE_UNSAFE_HABIT_PATTERNS)
+
+
 def apply_ethical_clinical_filter(
     candidate: BodyZoneSummary,
     evaluation: ZoneEvaluation,
 ) -> BodyZoneSummary:
     """Aplica el Filtro Clínico Ético obligatorio sobre una zona corporal."""
     safe_summary = sanitize_clinical_text(candidate.summary, SAFE_FALLBACK_SUMMARY)
+    has_low_glucose = "GLUCOSE" in evaluation.low_critical_codes
 
     safe_habits: list[HabitRecommendation] = []
     for habit in candidate.habits[:3]:
         if contains_forbidden_clinical_claims(habit.title) or contains_forbidden_clinical_claims(
             habit.detail
+        ):
+            continue
+        if has_low_glucose and (
+            _is_unsafe_for_low_glucose(habit.title) or _is_unsafe_for_low_glucose(habit.detail)
         ):
             continue
         safe_habits.append(
@@ -99,7 +120,7 @@ def apply_ethical_clinical_filter(
         )
 
     if not safe_habits:
-        safe_habits = [SAFE_FALLBACK_HABIT]
+        safe_habits = [SAFE_LOW_GLUCOSE_HABIT if has_low_glucose else SAFE_FALLBACK_HABIT]
 
     # Escalamiento determinista obligatorio ante riesgo alto o proyección crítica (DOC-05)
     must_refer_doctor = bool(

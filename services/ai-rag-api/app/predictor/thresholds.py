@@ -1,6 +1,10 @@
 """Reglas exactas de clasificación clínica y mapeo de zonas corporales (DOC-05)."""
 
+from typing import Literal
+
 from app.core.schemas import BiomarkerCode, BodyZoneId, HealthStatus
+
+BiomarkerDirection = Literal["LOW", "OPTIMAL", "HIGH"]
 
 STATUS_RANK: dict[HealthStatus, int] = {
     "OPTIMAL": 0,
@@ -95,6 +99,46 @@ def classify_biomarker(code: BiomarkerCode, value: float | int | str) -> HealthS
         return "ATTENTION"
 
     return "ATTENTION"
+
+
+def classify_biomarker_direction(
+    code: BiomarkerCode,
+    value: float | int | str,
+) -> BiomarkerDirection:
+    """Indica si una lectura está por debajo ('LOW'), en meta ('OPTIMAL') o elevada ('HIGH')."""
+    if code == "BP":
+        systolic, diastolic = parse_blood_pressure(value)
+        if systolic >= 140.0 or diastolic >= 90.0:
+            return "HIGH"
+        if systolic < 90.0 or diastolic < 60.0:
+            return "LOW"
+        if systolic < 120.0 and diastolic < 80.0:
+            return "OPTIMAL"
+        return "HIGH"
+
+    numeric = to_numeric_value(code, value)
+
+    if code == "GLUCOSE":
+        if numeric < 70.0:
+            return "LOW"
+        if numeric < 100.0:
+            return "OPTIMAL"
+        return "HIGH"
+
+    if code == "CREATININE":
+        if numeric < 0.6:
+            return "LOW"
+        if numeric <= 1.1:
+            return "OPTIMAL"
+        return "HIGH"
+
+    if code == "HBA1C":
+        return "OPTIMAL" if numeric < 5.7 else "HIGH"
+
+    if code == "TRIGLYCERIDES":
+        return "OPTIMAL" if numeric < 150.0 else "HIGH"
+
+    return "OPTIMAL"
 
 
 def worst_status(statuses: list[HealthStatus]) -> HealthStatus:

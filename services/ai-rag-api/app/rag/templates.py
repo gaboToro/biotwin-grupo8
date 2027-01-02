@@ -202,10 +202,124 @@ FALLBACK_TEMPLATES: dict[tuple[BodyZoneId, HealthStatus], ZoneTemplate] = {
 }
 
 
+def _build_low_value_template(evaluation: ZoneEvaluation) -> ZoneTemplate | None:
+    """Devuelve texto y hábitos seguros cuando algún biomarcador salió por debajo del rango."""
+    has_low_critical = bool(evaluation.low_critical_codes)
+    has_high_critical = bool(evaluation.high_critical_codes)
+
+    if evaluation.zone == "METABOLISM" and "GLUCOSE" in evaluation.low_critical_codes:
+        summary = (
+            "Tu glucosa salió por debajo del rango seguro y otros indicadores metabólicos "
+            "están fuera de rango; necesitas evaluación médica pronta."
+            if has_high_critical
+            else (
+                "Tu glucosa salió por debajo del rango seguro (fuera de rango) "
+                "y requiere evaluación médica pronta."
+            )
+        )
+        return (
+            summary,
+            (
+                (
+                    "Agenda control médico prioritario",
+                    (
+                        "Comparte este resultado de glucosa baja con un médico "
+                        "para identificar la causa de forma segura."
+                    ),
+                ),
+                (
+                    "Evita ayunos prolongados y vigila síntomas",
+                    (
+                        "Mantén horarios regulares de comida y acude a atención médica "
+                        "si sientes mareo, debilidad o sudoración."
+                    ),
+                ),
+            ),
+            MANDATORY_DOCTOR_ALERT,
+        )
+
+    if evaluation.zone == "HEART" and "BP" in evaluation.low_critical_codes:
+        summary = (
+            "Tu presión arterial salió por debajo del rango seguro y tus indicadores "
+            "cardiovasculares están fuera de rango; requiere evaluación médica."
+            if has_high_critical
+            else (
+                "Tu presión arterial salió por debajo del rango seguro (fuera de rango) "
+                "y requiere evaluación médica."
+            )
+        )
+        return (
+            summary,
+            (
+                (
+                    "Agenda una cita médica prioritaria",
+                    "Comparte un registro de tus mediciones de presión arterial con un médico.",
+                ),
+                (
+                    "Hidrátate y levántate despacio",
+                    (
+                        "Evita cambios bruscos de postura y busca atención si presentas "
+                        "mareo o visión borrosa."
+                    ),
+                ),
+            ),
+            MANDATORY_DOCTOR_ALERT,
+        )
+
+    if evaluation.zone == "KIDNEYS" and "CREATININE" in evaluation.low_critical_codes:
+        return (
+            (
+                "Tu creatinina salió por debajo del rango esperado (fuera de rango) "
+                "y necesita evaluación médica."
+            ),
+            (
+                (
+                    "Agenda cita con un profesional de salud",
+                    (
+                        "Un médico puede valorar este resultado junto con tu alimentación, "
+                        "hidratación y contextura física."
+                    ),
+                ),
+            ),
+            MANDATORY_DOCTOR_ALERT,
+        )
+
+    if (
+        not has_low_critical
+        and evaluation.zone == "KIDNEYS"
+        and evaluation.status == "ATTENTION"
+        and "CREATININE" in evaluation.low_attention_codes
+    ):
+        return (
+            (
+                "Tu creatinina salió ligeramente por debajo del rango habitual "
+                "y merece seguimiento preventivo."
+            ),
+            (
+                (
+                    "Comenta este resultado en tu próximo control",
+                    "Un profesional puede confirmar si este valor es habitual para tu perfil.",
+                ),
+                (
+                    "Mantén hidratación y actividad física regular",
+                    "Caminar a diario y llevar una alimentación equilibrada cuida tu bienestar.",
+                ),
+            ),
+            ATTENTION_ETHICAL_ALERT,
+        )
+
+    return None
+
+
 def build_fallback_zone_summary(evaluation: ZoneEvaluation) -> BodyZoneSummary:
     """Construye una recomendación clínica segura y coloquial sin depender de BD ni LLM."""
-    summary, habits_raw, alert = FALLBACK_TEMPLATES[(evaluation.zone, evaluation.status)]
-    if evaluation.rising_codes and evaluation.status != "HIGH":
+    low_template = _build_low_value_template(evaluation)
+    summary, habits_raw, alert = (
+        low_template
+        if low_template is not None
+        else FALLBACK_TEMPLATES[(evaluation.zone, evaluation.status)]
+    )
+    if evaluation.rising_codes and evaluation.status != "HIGH" and low_template is None:
         base_summary = summary.rstrip(" :.")
         summary = (
             f"{base_summary}. Además, detectamos una tendencia en ascenso en tu historial reciente."

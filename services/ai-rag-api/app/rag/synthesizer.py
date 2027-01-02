@@ -94,6 +94,14 @@ def synthesize_zone_summary(
     repository: RagSearchPort | None = None,
 ) -> BodyZoneSummary:
     """Combina búsqueda k-NN en pgvector, fallback determinista y Filtro Clínico Ético."""
+    # Lecturas por debajo del rango seguro (ej. glucosa < 70 o presión < 90/60) usan
+    # recomendaciones direccionales seguras para evitar consejos de rango alto.
+    if evaluation.low_critical_codes or (
+        evaluation.low_attention_codes and evaluation.status == "ATTENTION"
+    ):
+        directional_fallback = build_fallback_zone_summary(evaluation)
+        return apply_ethical_clinical_filter(directional_fallback, evaluation)
+
     repo = repository or PgVectorRagRepository(settings)
     query_text = build_zone_query_text(evaluation)
     query_vector = embed_clinical_text(query_text, settings)
