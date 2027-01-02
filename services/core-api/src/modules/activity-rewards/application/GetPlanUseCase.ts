@@ -1,4 +1,4 @@
-import { todayInEcuador, weekDatesOf } from '../domain/activityCalendar';
+import { todayInEcuador, weekDatesOf } from '../../../shared/time/activityCalendar';
 import type { IActivityRepository } from '../domain/IActivityRepository';
 import { buildPlan, type ActivityPlan } from './buildPlan';
 import type { WeeklyStepsCache } from './ports';

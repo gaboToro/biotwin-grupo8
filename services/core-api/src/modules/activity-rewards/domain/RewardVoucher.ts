@@ -1,4 +1,4 @@
-import { todayInEcuador, weekDatesOf } from './activityCalendar';
+import { todayInEcuador, weekDatesOf } from '../../../shared/time/activityCalendar';
 import { RewardAlreadyRedeemedError, WeeklyRewardLimitError } from './errors';
 
 export const VOUCHER_VALIDITY_DAYS = 30;

@@ -3,7 +3,7 @@ import {
   isCalendarDate,
   todayInEcuador,
   weekDatesOf,
-} from '../../src/modules/activity-rewards/domain/activityCalendar';
+} from '../../src/shared/time/activityCalendar';
 import { DailyActivity } from '../../src/modules/activity-rewards/domain/DailyActivity';
 import { StepGoalProgress } from '../../src/modules/activity-rewards/domain/StepGoalProgress';
 
